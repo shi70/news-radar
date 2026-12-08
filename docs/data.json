@@ -1,0 +1,195 @@
+{
+  "generated_at": "2026-12-08T19:52:27Z",
+  "repo": "shi70/news-radar",
+  "stats": {
+    "total_digests": 1,
+    "total_items": 5,
+    "total_rated": 5,
+    "up": 3,
+    "down": 1,
+    "skip": 1
+  },
+  "digests": [
+    {
+      "date": "2026-12-08",
+      "meta": "Generated: 2026-12-08 14:36 EST | Window: last 72h | Fetched: 66 | Unseen candidates: 66 | Scorer: gemini-4-neon (MEDIUM)",
+      "items": [
+        {
+          "rank": 1,
+          "title": "The bitter lesson for agent memory",
+          "author": "tosh",
+          "source": "Hacker News",
+          "url": "https://hatchery.build/blog/the-bitter-lesson-for-agent-memory",
+          "score": 9,
+          "category": "AI & Agents",
+          "is_wildcard": false,
+          "why_it_passed": "Directly addresses agent memory architecture through a first-principles scaling lens, hitting the core of reliable agent workflows.",
+          "feedback": {
+            "rating": "+",
+            "note": "",
+            "timestamp": "2026-12-08T19:47:33Z"
+          }
+        },
+        {
+          "rank": 2,
+          "title": "RSI's human factors",
+          "author": "Nathan Lambert",
+          "source": "Interconnects",
+          "url": "https://www.interconnects.ai/p/rsis-human-factors",
+          "score": 9,
+          "category": "AI & Agents",
+          "is_wildcard": false,
+          "why_it_passed": "Offers a grounded analysis from a strong independent voice on how human and organizational bottlenecks shape recursive self-improvement and AI's real-world impact.",
+          "feedback": {
+            "rating": "+",
+            "note": "",
+            "timestamp": "2026-12-08T19:47:33Z"
+          }
+        },
+        {
+          "rank": 3,
+          "title": "State of AI 2026 by OpenRouter",
+          "author": "OpenRouter",
+          "source": "Hacker News",
+          "url": "https://openrouter.ai/state-of-ai/2026",
+          "score": 9,
+          "category": "AI Infra & Finance",
+          "is_wildcard": false,
+          "why_it_passed": "Provides primary platform-level data from a major inference router to ground assessments of model adoption and AI infrastructure economics.",
+          "feedback": {
+            "rating": "+",
+            "note": "",
+            "timestamp": "2026-12-08T19:47:33Z"
+          }
+        },
+        {
+          "rank": 4,
+          "title": "Making open-source models reliable research assistants for mathematicians",
+          "author": "iamjs",
+          "source": "Hacker News",
+          "url": "https://hy.tencent.ai/research/hymath?langVersion=en",
+          "score": 8,
+          "category": "AI & Agents",
+          "is_wildcard": false,
+          "why_it_passed": "Presents primary research focused on making open-source models dependable for rigorous mathematical reasoning and research workflows.",
+          "feedback": {
+            "rating": "skip",
+            "note": "",
+            "timestamp": "2026-12-08T19:47:33Z"
+          }
+        },
+        {
+          "rank": 5,
+          "title": "Exit Signs: A deep dive into the backhaul infrastructure of residential proxies",
+          "author": "bathory",
+          "source": "Hacker News",
+          "url": "https://arxiv.org/abs/2612.07426",
+          "score": 8,
+          "category": "Wild Card",
+          "is_wildcard": true,
+          "why_it_passed": "Delivers primary arXiv research dissecting the hidden backhaul infrastructure of residential proxies, providing evergreen systems-engineering signal outside mainstream AI coverage.",
+          "feedback": {
+            "rating": "-",
+            "note": "",
+            "timestamp": "2026-12-08T19:47:33Z"
+          }
+        }
+      ]
+    }
+  ],
+  "people": {
+    "recurring": [],
+    "watchlist": [
+      {
+        "name": "tosh",
+        "sources": [
+          "Hacker News"
+        ],
+        "up": 1,
+        "down": 0,
+        "last_seen": "2026-12-08",
+        "notes": []
+      },
+      {
+        "name": "OpenRouter",
+        "sources": [
+          "Hacker News"
+        ],
+        "up": 1,
+        "down": 0,
+        "last_seen": "2026-12-08",
+        "notes": []
+      },
+      {
+        "name": "Nathan Lambert",
+        "sources": [
+          "Interconnects"
+        ],
+        "up": 1,
+        "down": 0,
+        "last_seen": "2026-12-08",
+        "notes": []
+      }
+    ]
+  },
+  "sources": [
+    {
+      "name": "Hacker News",
+      "type": "hackernews",
+      "url": "https://hacker-news.firebaseio.com/v0/topstories.json",
+      "min_score": 100,
+      "max_scan": 120,
+      "category_hint": "Mixed"
+    },
+    {
+      "name": "Interconnects",
+      "type": "rss",
+      "url": "https://www.interconnects.ai/feed",
+      "default_author": "Nathan Lambert",
+      "category_hint": "AI & Agents"
+    },
+    {
+      "name": "Simon Willison",
+      "type": "rss",
+      "url": "https://simonwillison.net/atom/everything/",
+      "default_author": "Simon Willison",
+      "category_hint": "AI & Agents"
+    },
+    {
+      "name": "One Useful Thing",
+      "type": "rss",
+      "url": "https://www.oneusefulthing.org/feed",
+      "default_author": "Ethan Mollick",
+      "category_hint": "AI & Agents"
+    },
+    {
+      "name": "SemiAnalysis",
+      "type": "rss",
+      "url": "https://semianalysis.com/feed",
+      "default_author": "Dylan Patel / SemiAnalysis",
+      "category_hint": "AI Infra & Finance"
+    },
+    {
+      "name": "Musings on Markets",
+      "type": "rss",
+      "url": "https://aswathdamodaran.blogspot.com/feeds/posts/default",
+      "default_author": "Aswath Damodaran",
+      "category_hint": "AI Infra & Finance"
+    },
+    {
+      "name": "Dwarkesh Podcast",
+      "type": "rss",
+      "url": "https://dwarkesh.com/feed",
+      "default_author": "Dwarkesh Patel",
+      "category_hint": "AI & Agents"
+    },
+    {
+      "name": "BG2 Pod",
+      "type": "rss",
+      "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UC-yRDvpR99LUc5l7i7jLzew",
+      "default_author": "Brad Gerstner & Bill Gurley",
+      "category_hint": "AI Infra & Finance"
+    }
+  ],
+  "taste_md": "# Taste Rubric\n\n> Evolving ranking rubric for the daily discovery radar.\n> Edit directly or review weekly proposals from `uv run python run_digest.py calibrate`.\n\n## Active Focus (80% Weight)\n\n1. **Frontier AI, Agent Workflows, Evals & Impact on Work/Life**\n   - Model capabilities, reasoning/agent architectures, tool use, eval methodology, reliability, and real-world deployment lessons.\n   - Second-order effects of AI on engineering, knowledge work, organizations, and personal leverage.\n2. **AI Infrastructure Economics, Investing & Financial Literacy**\n   - Compute supply chains, semiconductors, power/datacenter bottlenecks, capex vs. unit economics, and capital allocation.\n   - Valuation frameworks, corporate finance, primary filings, and durable investing mental models.\n\n## Wild Card Allocation (20% Weight — 1 Slot/Day)\n\n- Reserve **1 of the 5 slots** for a standout piece from an adjacent or contrarian domain (e.g., systems engineering, energy, macro/history, biotech, decision science, or a sharp counter-consensus critique of mainstream AI narratives).\n- A wild card still must meet the High-Signal Markers; never pick filler just to fill the slot.\n\n## High-Signal Markers (Strong Boost)\n\n- **First-principles reasoning**: derives conclusions from fundamentals rather than consensus repetition.\n- **Primary data, benchmarks, or filings**: cites measurements, experiments, financial statements, or original research.\n- **Builders sharing real numbers and trade-offs**: latency, cost, failure modes, production architecture, or post-mortems.\n- **Evergreen mental models**: insights that will still be worth re-reading in 12 months.\n- **New voices worth following**: independent practitioners, researchers, or analysts with distinct signal (**always extract the author/creator name**).\n\n## Hard Penalties (Strong Demotion / Exclude)\n\n- Recycled news recaps or aggregator rewrites that add no original analysis.\n- Listicles (\"10 tools to...\", \"Top 7 prompts...\").\n- Engagement bait, clickbait framing, or breathless hype.\n- Outrage, culture-war commentary, or personality drama.\n- Intraday price noise, short-term ticker chatter, or reactionary market headlines.\n\n## Output Contract\n\n- **Hard cap**: at most **5 items per day** (target: **4 high-alignment + 1 wild card**).\n- **Required fields per item**:\n  1. **Title**\n  2. **Author / Source** (always extract the specific human author/creator name when available, alongside the publication/feed)\n  3. **URL** (exact canonical candidate URL — never fabricated)\n  4. **Score** (`1`–`10` integer)\n  5. **Category** (e.g., `AI & Agents`, `AI Infra & Finance`, `Wild Card`)\n  6. **Why it passed** (1 crisp sentence tying the item to the rubric above)\n"
+}

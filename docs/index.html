@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>News Radar — Daily Discovery Digest</title>
+  <meta name="description" content="Zero-database personal discovery radar for reading daily AI and finance picks, rating signal vs. noise, and tracking recurring authors." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;1,6..72,500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Navigation and digest archive">
+      <div class="brand">
+        <div class="brand-mark">
+          <span class="brand-title">News Radar</span>
+          <span class="brand-sub" id="repo-slug">shi70/news-radar</span>
+        </div>
+        <button id="theme-toggle" class="icon-btn" type="button" title="Toggle color theme" aria-label="Toggle color theme">
+          <span id="theme-icon" aria-hidden="true">◐</span>
+        </button>
+      </div>
+
+      <nav class="nav-section" aria-label="Views">
+        <span class="nav-label">Workspace</span>
+        <button class="nav-btn active" data-view="digest" id="nav-digest" type="button">
+          <span>Daily Digest</span>
+          <span class="nav-count" id="count-digests">0</span>
+        </button>
+        <button class="nav-btn" data-view="people" id="nav-people" type="button">
+          <span>People</span>
+          <span class="nav-count" id="count-people">0</span>
+        </button>
+        <button class="nav-btn" data-view="rubric" id="nav-rubric" type="button">
+          <span>Taste &amp; Feeds</span>
+          <span class="nav-count" id="count-sources">0</span>
+        </button>
+      </nav>
+
+      <div class="nav-section" id="archive-section">
+        <span class="nav-label">Archive</span>
+        <div class="date-list" id="date-list"></div>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="mode-status">
+          <span class="status-dot" id="mode-dot"></span>
+          <span id="mode-text">Loading…</span>
+        </div>
+        <button id="open-settings-btn" class="text-link-btn" type="button">
+          GitHub sync settings
+        </button>
+      </div>
+    </aside>
+
+    <main class="main-content" id="main-content">
+      <div class="empty-state">Loading discovery radar…</div>
+    </main>
+  </div>
+
+  <!-- GitHub Sync Settings Modal (used in static / GitHub Pages mode) -->
+  <div class="modal-backdrop" id="settings-modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <h2 id="settings-title">GitHub Action Rating Sync</h2>
+      <p class="field-hint">
+        When running locally via <code class="mono">run_digest.py serve</code>, ratings save directly to disk.
+        When opened statically (e.g. GitHub Pages), add a fine-grained PAT with <strong>Actions: Write</strong> on this repo to submit ratings directly from any browser. Stored only in your browser's <code class="mono">localStorage</code>.
+      </p>
+      <div class="field">
+        <label for="gh-repo-input">Repository (owner/repo)</label>
+        <input id="gh-repo-input" class="note-input" type="text" placeholder="shi70/news-radar" />
+      </div>
+      <div class="field">
+        <label for="gh-token-input">GitHub Personal Access Token (optional)</label>
+        <input id="gh-token-input" class="note-input" type="password" placeholder="github_pat_..." autocomplete="off" />
+      </div>
+      <div class="btn-row">
+        <button id="save-settings-btn" class="btn-primary" type="button">Save in Browser</button>
+        <button id="clear-settings-btn" class="btn-secondary" type="button">Clear Token</button>
+        <button id="close-settings-btn" class="btn-secondary" type="button">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>

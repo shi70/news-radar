@@ -1,0 +1,54 @@
+name: Rate Digest
+
+on:
+  workflow_dispatch:
+    inputs:
+      date:
+        description: "Digest date (YYYY-MM-DD, blank for latest)"
+        required: false
+        default: ""
+        type: string
+      ratings:
+        description: 'Ratings string, e.g. "1:+ great math, 3:- fluff, 5:skip"'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  rate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Sync Python dependencies
+        run: uv sync --frozen --no-dev
+
+      - name: Log ratings and rebuild UI data
+        run: |
+          ARGS=(rate --ratings "${{ inputs.ratings }}")
+          if [ -n "${{ inputs.date }}" ]; then
+            ARGS+=(--date "${{ inputs.date }}")
+          fi
+          uv run --no-dev python run_digest.py "${ARGS[@]}"
+          uv run --no-dev python run_digest.py build-ui
+
+      - name: Commit updated feedback, people, and UI data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add feedback.jsonl people.md docs/data.json 2>/dev/null || true
+          if git diff --cached --quiet; then
+            echo "No feedback changes to commit."
+            exit 0
+          fi
+          DATE_TAG="${{ inputs.date || 'latest' }}"
+          git commit -m "chore(feedback): log ratings (${DATE_TAG})"
+          git push

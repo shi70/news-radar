@@ -16,7 +16,9 @@ import calendar
 import concurrent.futures
 import dataclasses
 import difflib
+import functools
 import html
+import http.server
 import json
 import os
 import re
@@ -41,6 +43,8 @@ SEEN_PATH = REPO_ROOT / "seen.jsonl"
 FEEDBACK_PATH = REPO_ROOT / "feedback.jsonl"
 PEOPLE_PATH = REPO_ROOT / "people.md"
 DIGESTS_DIR = REPO_ROOT / "digests"
+DOCS_DIR = REPO_ROOT / "docs"
+UI_DATA_PATH = DOCS_DIR / "data.json"
 
 DEFAULT_MODEL = "gemini-4-neon"
 DEFAULT_THINKING_LEVEL = "MEDIUM"
@@ -1116,6 +1120,8 @@ def cmd_run(args: argparse.Namespace) -> int:
         for item in items
     ]
     append_jsonl(SEEN_PATH, seen_records)
+    if DOCS_DIR.exists():
+        write_ui_data()
     print(f"Saved {digest_path.relative_to(REPO_ROOT)} and appended {len(seen_records)} URLs to seen.jsonl.")
 
     bot_token = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
@@ -1128,6 +1134,52 @@ def cmd_run(args: argparse.Namespace) -> int:
     return 0
 
 
+def log_ratings(
+    digest_date: str | None, ratings_to_log: list[tuple[int, str, str]]
+) -> list[dict[str, Any]]:
+    digest_path = find_digest_path(digest_date)
+    resolved_date = digest_path.stem
+    items = parse_digest_markdown(digest_path)
+    if not items:
+        raise ValueError(f"No numbered items found in {digest_path}")
+    by_rank = {item.rank: item for item in items}
+
+    now_iso = datetime.now(tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    records: list[dict[str, Any]] = []
+    for rank, rating, note in ratings_to_log:
+        rating_norm = rating.strip().lower()
+        if rating_norm not in ("+", "-", "skip"):
+            raise ValueError(f"Invalid rating '{rating}' for rank {rank}; expected '+', '-', or 'skip'.")
+        item = by_rank.get(rank)
+        if item is None:
+            print(f"[warn] rank {rank} not found in {digest_path.name}; skipping.", file=sys.stderr)
+            continue
+        records.append(
+            {
+                "timestamp": now_iso,
+                "digest_date": resolved_date,
+                "rank": item.rank,
+                "rating": rating_norm,
+                "note": " ".join(note.split()),
+                "title": item.title,
+                "author": item.author,
+                "source": item.source,
+                "url": item.url,
+                "category": item.category,
+                "score": item.score,
+            }
+        )
+
+    if not records:
+        return []
+
+    append_jsonl(FEEDBACK_PATH, records)
+    update_people_md(FEEDBACK_PATH, PEOPLE_PATH)
+    if DOCS_DIR.exists():
+        write_ui_data()
+    return records
+
+
 def cmd_rate(args: argparse.Namespace) -> int:
     digest_path = find_digest_path(args.date)
     digest_date = digest_path.stem
@@ -1135,7 +1187,6 @@ def cmd_rate(args: argparse.Namespace) -> int:
     if not items:
         print(f"No numbered items found in {digest_path}", file=sys.stderr)
         return 1
-    by_rank = {item.rank: item for item in items}
 
     ratings_to_log: list[tuple[int, str, str]] = []
     if args.ratings:
@@ -1157,35 +1208,11 @@ def cmd_rate(args: argparse.Namespace) -> int:
                 continue
             ratings_to_log.append((item.rank, m.group(1).lower(), " ".join((m.group(2) or "").split())))
 
-    now_iso = datetime.now(tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    records: list[dict[str, Any]] = []
-    for rank, rating, note in ratings_to_log:
-        item = by_rank.get(rank)
-        if item is None:
-            print(f"[warn] rank {rank} not found in {digest_path.name}; skipping.", file=sys.stderr)
-            continue
-        records.append(
-            {
-                "timestamp": now_iso,
-                "digest_date": digest_date,
-                "rank": item.rank,
-                "rating": rating,
-                "note": note,
-                "title": item.title,
-                "author": item.author,
-                "source": item.source,
-                "url": item.url,
-                "category": item.category,
-                "score": item.score,
-            }
-        )
-
+    records = log_ratings(digest_date, ratings_to_log)
     if not records:
         print("No valid ratings recorded.", file=sys.stderr)
         return 1
 
-    append_jsonl(FEEDBACK_PATH, records)
-    update_people_md(FEEDBACK_PATH, PEOPLE_PATH)
     print(f"Logged {len(records)} rating(s) to feedback.jsonl and updated people.md.")
     return 0
 
@@ -1401,6 +1428,225 @@ def cmd_calibrate(args: argparse.Namespace) -> int:
     return 0
 
 
+def build_ui_data() -> dict[str, Any]:
+    """Compile digests, feedback, people, taste, and sources into docs/data.json."""
+    feedback_rows = read_jsonl(FEEDBACK_PATH)
+    latest_feedback: dict[tuple[str, int], dict[str, Any]] = {}
+    author_stats: dict[str, dict[str, Any]] = {}
+
+    for row in feedback_rows:
+        d_date = str(row.get("digest_date") or "")
+        rank = row.get("rank")
+        rating = str(row.get("rating") or "").strip().lower()
+        if d_date and isinstance(rank, int) and rating in ("+", "-", "skip"):
+            latest_feedback[(d_date, rank)] = {
+                "rating": rating,
+                "note": str(row.get("note") or ""),
+                "timestamp": str(row.get("timestamp") or ""),
+            }
+
+        if rating in ("+", "-"):
+            author = str(row.get("author") or "").strip()
+            if author and author.lower() not in ("unknown", "hn submitter"):
+                key = author.lower()
+                entry = author_stats.setdefault(
+                    key,
+                    {
+                        "name": author,
+                        "sources": set(),
+                        "up": 0,
+                        "down": 0,
+                        "last_seen": "",
+                        "notes": [],
+                    },
+                )
+                if row.get("source"):
+                    entry["sources"].add(str(row["source"]).strip())
+                if rating == "+":
+                    entry["up"] += 1
+                else:
+                    entry["down"] += 1
+                if d_date > entry["last_seen"]:
+                    entry["last_seen"] = d_date
+                note = str(row.get("note") or "").strip()
+                if note and rating == "+" and note not in entry["notes"]:
+                    entry["notes"].append(note)
+
+    digests: list[dict[str, Any]] = []
+    total_items = 0
+    if DIGESTS_DIR.exists():
+        for md_path in sorted(DIGESTS_DIR.glob("*.md"), reverse=True):
+            raw_text = md_path.read_text(encoding="utf-8")
+            meta_line = ""
+            for line in raw_text.splitlines()[1:6]:
+                s = line.strip()
+                if s.startswith("_") and s.endswith("_"):
+                    meta_line = s.strip("_")
+                    break
+            items = parse_digest_markdown(md_path)
+            total_items += len(items)
+            serialized_items = []
+            for item in items:
+                fb = latest_feedback.get((md_path.stem, item.rank))
+                serialized_items.append(
+                    {
+                        "rank": item.rank,
+                        "title": item.title,
+                        "author": item.author,
+                        "source": item.source,
+                        "url": item.url,
+                        "score": item.score,
+                        "category": item.category,
+                        "is_wildcard": item.is_wildcard,
+                        "why_it_passed": item.why_it_passed,
+                        "feedback": fb,
+                    }
+                )
+            digests.append(
+                {
+                    "date": md_path.stem,
+                    "meta": meta_line,
+                    "items": serialized_items,
+                }
+            )
+
+    def _serialize_author(e: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "name": e["name"],
+            "sources": sorted(e["sources"]),
+            "up": e["up"],
+            "down": e["down"],
+            "last_seen": e["last_seen"],
+            "notes": e["notes"][-3:],
+        }
+
+    recurring = [
+        _serialize_author(e)
+        for e in sorted(
+            [e for e in author_stats.values() if e["up"] >= 2],
+            key=lambda x: (-x["up"], x["down"], x["name"].lower()),
+        )
+    ]
+    watchlist = [
+        _serialize_author(e)
+        for e in sorted(
+            [e for e in author_stats.values() if e["up"] == 1],
+            key=lambda x: (x["last_seen"], x["name"].lower()),
+            reverse=True,
+        )
+    ]
+
+    rating_counts = {"+": 0, "-": 0, "skip": 0}
+    for fb in latest_feedback.values():
+        rating_counts[fb["rating"]] = rating_counts.get(fb["rating"], 0) + 1
+
+    sources = load_feeds_config(FEEDS_PATH) if FEEDS_PATH.exists() else []
+    taste_md = TASTE_PATH.read_text(encoding="utf-8") if TASTE_PATH.exists() else ""
+
+    return {
+        "generated_at": datetime.now(tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "repo": "shi70/news-radar",
+        "stats": {
+            "total_digests": len(digests),
+            "total_items": total_items,
+            "total_rated": len(latest_feedback),
+            "up": rating_counts["+"],
+            "down": rating_counts["-"],
+            "skip": rating_counts["skip"],
+        },
+        "digests": digests,
+        "people": {
+            "recurring": recurring,
+            "watchlist": watchlist,
+        },
+        "sources": sources,
+        "taste_md": taste_md,
+    }
+
+
+def write_ui_data(output_path: Path = UI_DATA_PATH) -> dict[str, Any]:
+    payload = build_ui_data()
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    return payload
+
+
+def cmd_build_ui(_args: argparse.Namespace) -> int:
+    payload = write_ui_data(UI_DATA_PATH)
+    print(
+        f"Built {UI_DATA_PATH.relative_to(REPO_ROOT)} "
+        f"({payload['stats']['total_digests']} digest(s), {payload['stats']['total_rated']} rated item(s))."
+    )
+    return 0
+
+
+class _RadarHTTPHandler(http.server.SimpleHTTPRequestHandler):
+    def _send_json(self, status: int, body: dict[str, Any]) -> None:
+        raw = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_GET(self) -> None:
+        if self.path.split("?", 1)[0] == "/api/data":
+            self._send_json(200, build_ui_data())
+            return
+        super().do_GET()
+
+    def do_POST(self) -> None:
+        if self.path.split("?", 1)[0] != "/api/rate":
+            self._send_json(404, {"error": "Not found"})
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8")
+            body = json.loads(raw)
+            digest_date = str(body.get("date") or "").strip() or None
+            entries = body.get("ratings") or []
+            if not isinstance(entries, list) or not entries:
+                self._send_json(400, {"error": "Provide a non-empty 'ratings' list."})
+                return
+            parsed: list[tuple[int, str, str]] = []
+            for entry in entries:
+                rank = int(entry["rank"])
+                rating = str(entry["rating"])
+                note = str(entry.get("note") or "")
+                parsed.append((rank, rating, note))
+            saved = log_ratings(digest_date, parsed)
+            self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "saved": len(saved),
+                    "data": build_ui_data(),
+                },
+            )
+        except Exception as exc:
+            self._send_json(400, {"error": str(exc)})
+
+
+def cmd_serve(args: argparse.Namespace) -> int:
+    if not DOCS_DIR.exists():
+        print(f"Error: {DOCS_DIR} not found.", file=sys.stderr)
+        return 1
+    write_ui_data(UI_DATA_PATH)
+    handler = functools.partial(_RadarHTTPHandler, directory=str(DOCS_DIR))
+    server = http.server.ThreadingHTTPServer((args.host, args.port), handler)
+    print(f"Serving news-radar UI at http://{args.host}:{args.port} (Ctrl+C to stop)")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nStopped.")
+    finally:
+        server.server_close()
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="run_digest.py",
@@ -1473,6 +1719,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="Force deterministic heuristic calibration without calling Gemini.",
     )
     p_cal.set_defaults(func=cmd_calibrate)
+
+    p_ui = sub.add_parser("build-ui", help="Compile digests, feedback, and people into docs/data.json.")
+    p_ui.set_defaults(func=cmd_build_ui)
+
+    p_serve = sub.add_parser("serve", help="Serve the news-radar web UI locally with live rating saves.")
+    p_serve.add_argument("--host", type=str, default="127.0.0.1", help="Bind host (default: 127.0.0.1).")
+    p_serve.add_argument("--port", type=int, default=8765, help="Bind port (default: 8765).")
+    p_serve.set_defaults(func=cmd_serve)
 
     return parser
 

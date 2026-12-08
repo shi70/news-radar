@@ -23,7 +23,20 @@ uv run python run_digest.py rate
 
 # Review last 7 days of feedback and print a proposed unified diff for taste.md
 uv run python run_digest.py calibrate
+
+# Open the interactive Web UI locally (live-saves ratings directly to feedback.jsonl & people.md)
+uv run python run_digest.py serve
+
+# Rebuild static UI data manually (also runs automatically after `run` and `rate`)
+uv run python run_digest.py build-ui
 ```
+
+## Web UI (Local or GitHub Pages)
+
+The static editorial UI lives in `docs/` (`index.html`, `styles.css`, `app.js`, `data.json`) with zero build steps or external databases:
+
+- **Local live mode:** Run `uv run python run_digest.py serve` and open `http://127.0.0.1:8765`. Clicking **Save Ratings to Repo** appends directly to `feedback.jsonl`, updates `people.md`, and refreshes `docs/data.json`.
+- **Cloud / phone mode (GitHub Pages):** Enable **Settings → Pages → Deploy from branch `main` / `/docs`**. Every `daily-digest.yml` run updates `docs/data.json` automatically. From the UI's **GitHub sync settings**, you can optionally save a fine-grained PAT (`Actions: Write` on this repo) in browser `localStorage` to dispatch [`.github/workflows/rate-digest.yml`](.github/workflows/rate-digest.yml) with one click — or copy ratings for Antigravity chat / CLI.
 
 ## Configuration & GitHub Secrets
 
@@ -55,7 +68,8 @@ All state lives in plain, git-tracked files—no SQLite, no hosted DB, no scrapi
 
 - `taste.md` — Evolving ranking rubric, focus weights, penalties, and 5-item/day output contract.
 - `feeds.yaml` — Seeded RSS/Atom/YouTube feeds and Hacker News API filters (`min_score: 100`).
-- `run_digest.py` — Single-file CLI implementing `run`, `rate`, and `calibrate`.
+- `run_digest.py` — Single-file CLI implementing `run`, `rate`, `calibrate`, `build-ui`, and `serve`.
+- `docs/` — Zero-build Vanilla HTML/CSS/JS editorial UI (`index.html`, `styles.css`, `app.js`, generated `data.json`).
 - `digests/YYYY-MM-DD.md` — Daily rendered digests (max 5 items: 4 high-alignment + 1 wild card).
 - `seen.jsonl` — Append-only history of shown URLs for deduplication.
 - `feedback.jsonl` — Append-only `+`/`-`/`skip` ratings and 1-line notes.
@@ -67,7 +81,9 @@ All state lives in plain, git-tracked files—no SQLite, no hosted DB, no scrapi
   - `run [--hours 48] [--date YYYY-MM-DD] [--model ...] [--thinking-level MEDIUM] [--max-candidates 80] [--mock] [--dry-run] [--no-telegram]`
   - `rate [--date YYYY-MM-DD] [--ratings "1:+ note,3:- note"]`
   - `calibrate [--days 7] [--model ...] [--thinking-level MEDIUM] [--mock]`
-- Core functions: `fetch_all_candidates`, `dedupe_and_cap_candidates`, `rerank_with_gemini`, `rerank_mock`, `format_digest_markdown`, `parse_digest_markdown`, `parse_ratings_arg`, `update_people_md`.
+  - `build-ui` — Compiles `digests/`, `feedback.jsonl`, `people.md`, `feeds.yaml`, and `taste.md` into `docs/data.json`.
+  - `serve [--host 127.0.0.1] [--port 8765]` — Serves `docs/` plus `GET /api/data` and `POST /api/rate`.
+- Core functions: `fetch_all_candidates`, `dedupe_and_cap_candidates`, `rerank_with_gemini`, `rerank_mock`, `format_digest_markdown`, `parse_digest_markdown`, `parse_ratings_arg`, `log_ratings`, `update_people_md`, `build_ui_data`, `write_ui_data`.
 
 ### Invariants
 
@@ -75,14 +91,15 @@ All state lives in plain, git-tracked files—no SQLite, no hosted DB, no scrapi
 - **Grounded URLs**: LLM rerank selects candidates by integer `candidate_id`; canonical URLs always come from the fetched candidate objects, never generated text.
 - **Gemini 4 Neon compatibility**: Uses Google's OpenAI-compatible Gemini endpoint (`/v1beta/openai/chat/completions`) with `Authorization: Bearer`, `reasoning_effort` (`low`/`medium`/`high`/`xhigh`), and strict `json_schema` output; never sends `thinkingBudget`, `minimal`, or sampling overrides.
 - **Non-destructive calibration**: `calibrate` only prints a unified diff (`a/taste.md` → `b/taste.md`) and suggestions to stdout; it never overwrites `taste.md` or `feeds.yaml`.
-- **Manual notes safety**: `update_people_md` preserves everything from `<!-- manual-notes -->` onward.
+- **Manual notes safety**: `update_people_md` matches `<!-- manual-notes -->` on its own line and preserves everything from that marker onward.
 
 ### Side Effects
 
-- **Network**: HTTP GET to configured feeds in `feeds.yaml`; HTTP POST to Gemini `generateContent` REST API (unless `--mock`); optional HTTP POST to Telegram Bot API `sendMessage`.
-- **Filesystem**: `run` writes `digests/YYYY-MM-DD.md` and appends to `seen.jsonl` (skipped on `--dry-run`); `rate` appends to `feedback.jsonl` and rewrites the generated section of `people.md`.
+- **Network**: HTTP GET to configured feeds in `feeds.yaml`; HTTP POST to Gemini OpenAI-compatible `chat/completions` endpoint (unless `--mock`); optional HTTP POST to Telegram Bot API `sendMessage`; optional local HTTP server (`serve`).
+- **Filesystem**: `run` writes `digests/YYYY-MM-DD.md`, appends `seen.jsonl`, and refreshes `docs/data.json` (skipped on `--dry-run`); `rate` (and `POST /api/rate`) appends `feedback.jsonl`, rewrites the generated section of `people.md`, and refreshes `docs/data.json`.
 
 ### Verification
 
 - Unit tests: `uv run pytest`
 - Live feed & formatting check (no API key required): `uv run python run_digest.py run --hours 72 --mock --dry-run`
+- UI build check: `uv run python run_digest.py build-ui`

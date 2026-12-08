@@ -192,3 +192,15 @@ def test_calibrate_heuristic_returns_diffable_proposal() -> None:
     assert "recycled hype" in res["proposed_taste_md"]
     assert any("Nathan Lambert" in s for s in res["author_suggestions"])
 
+
+def test_build_ui_data_includes_digests_and_feedback() -> None:
+    payload = rd.build_ui_data()
+    assert payload["repo"] == "shi70/news-radar"
+    assert len(payload["sources"]) == 8
+    assert payload["stats"]["total_digests"] >= 1
+    first = payload["digests"][0]
+    assert first["date"] == "2026-12-08"
+    assert len(first["items"]) == 5
+    assert first["items"][0]["feedback"]["rating"] == "+"
+
+
