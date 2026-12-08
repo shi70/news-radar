@@ -1,0 +1,80 @@
+name: Evening Queue Action
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Queue action: promote, done, or remove"
+        required: true
+        type: choice
+        options:
+          - promote
+          - done
+          - remove
+      date:
+        description: "Digest date for promote (optional)"
+        required: false
+        default: ""
+        type: string
+      ranks:
+        description: "Comma-separated ranks for promote (optional)"
+        required: false
+        default: ""
+        type: string
+      item_id:
+        description: "Queue item ID for done/remove"
+        required: false
+        default: ""
+        type: string
+      takeaway:
+        description: "Key learning takeaway for done (optional)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  queue:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Sync Python dependencies
+        run: uv sync --frozen --no-dev
+
+      - name: Execute evening queue action
+        run: |
+          ACTION="${{ inputs.action }}"
+          if [ "$ACTION" = "promote" ]; then
+            ARGS=(queue promote)
+            if [ -n "${{ inputs.date }}" ]; then ARGS+=(--date "${{ inputs.date }}"); fi
+            if [ -n "${{ inputs.ranks }}" ]; then ARGS+=(--ranks "${{ inputs.ranks }}"); fi
+            uv run --no-dev python run_digest.py "${ARGS[@]}"
+          elif [ "$ACTION" = "done" ]; then
+            ARGS=(queue done "${{ inputs.item_id }}")
+            if [ -n "${{ inputs.takeaway }}" ]; then ARGS+=(--takeaway "${{ inputs.takeaway }}"); fi
+            uv run --no-dev python run_digest.py "${ARGS[@]}"
+          elif [ "$ACTION" = "remove" ]; then
+            uv run --no-dev python run_digest.py queue remove "${{ inputs.item_id }}"
+          fi
+          uv run --no-dev python run_digest.py build-ui
+
+      - name: Commit updated evening queue and taste memory
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add reading_queue.jsonl learning_queue.md feedback.jsonl people.md docs/data.json 2>/dev/null || true
+          if git diff --cached --quiet; then
+            echo "No queue changes to commit."
+            exit 0
+          fi
+          git commit -m "chore(queue): ${ACTION} evening learning item"
+          git push

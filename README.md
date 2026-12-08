@@ -15,28 +15,39 @@ uv run python run_digest.py run --hours 72 --mock --dry-run
 export GEMINI_API_KEY="your-key"
 uv run python run_digest.py run --hours 48
 
-# Rate the latest digest non-interactively (great from any agent chat)
-uv run python run_digest.py rate --ratings "1:+ great primary math,3:- fluff,5:skip"
+# Rate the latest digest non-interactively (add --queue-liked to move `+` items to Evening Learning)
+uv run python run_digest.py rate --ratings "1:+ great primary math,3:- fluff,5:skip" --queue-liked
 
-# Or rate interactively item by item
-uv run python run_digest.py rate
+# Clip any external useful link (X, blogs, arXiv, podcasts) into taste memory + evening queue
+uv run python run_digest.py clip --url "https://example.com/essay" --note "sharp first-principles framing"
 
-# Review last 7 days of feedback and print a proposed unified diff for taste.md
+# Manage tonight's Evening Learning Session
+uv run python run_digest.py queue promote                     # promote all `+` picks from latest digest
+uv run python run_digest.py queue list                        # view tonight's queue
+uv run python run_digest.py queue done <id> --takeaway "..."  # mark learned & feed takeaway into taste model
+
+# Review last 7 days of feedback (including clips & takeaways) and print a proposed unified diff for taste.md
 uv run python run_digest.py calibrate
 
-# Open the interactive Web UI locally (live-saves ratings directly to feedback.jsonl & people.md)
+# Open the interactive Web UI locally (live-saves ratings, external clips, and evening queue)
 uv run python run_digest.py serve
 
-# Rebuild static UI data manually (also runs automatically after `run` and `rate`)
+# Rebuild static UI data manually (also runs automatically after `run`, `rate`, `clip`, and `queue`)
 uv run python run_digest.py build-ui
 ```
+
+## How the Recommendation Loop Works
+
+1. **Daily Discovery (`run`)**: Fetches seeded feeds, dedupes against `seen.jsonl`, and reranks in a single `gemini-4-neon` call grounded in `taste.md`, `people.md`, and your **Learned Taste Memory** (recent manual clips, `+` upvotes, `-` dislikes, and evening learning takeaways).
+2. **External Signal (`clip`)**: Paste useful links found anywhere else (UI **+ Clip External Link** button or CLI `clip`). They enter `feedback.jsonl` (`origin: "manual_clip"`), update `people.md`, train future reranks immediately, and surface new RSS/Atom feed candidates in weekly `calibrate`.
+3. **Evening Learning Session (`queue`)**: Once you finish rating the daily digest, promote your `+` picks (plus clipped links) into `reading_queue.jsonl` / `learning_queue.md`. Marking an item learned with a 1-line **Key Takeaway** feeds that insight right back into your recommendation model.
 
 ## Web UI (Local or GitHub Pages)
 
 The static editorial UI lives in `docs/` (`index.html`, `styles.css`, `app.js`, `data.json`) with zero build steps or external databases:
 
-- **Local live mode:** Run `uv run python run_digest.py serve` and open `http://127.0.0.1:8765`. Clicking **Save Ratings to Repo** appends directly to `feedback.jsonl`, updates `people.md`, and refreshes `docs/data.json`.
-- **Cloud / phone mode (GitHub Pages):** Enable **Settings → Pages → Deploy from branch `main` / `/docs`**. Every `daily-digest.yml` run updates `docs/data.json` automatically. From the UI's **GitHub sync settings**, you can optionally save a fine-grained PAT (`Actions: Write` on this repo) in browser `localStorage` to dispatch [`.github/workflows/rate-digest.yml`](.github/workflows/rate-digest.yml) with one click — or copy ratings for Antigravity chat / CLI.
+- **Local live mode:** Run `uv run python run_digest.py serve` and open `http://127.0.0.1:8765`. Ratings, external link clips, and Evening Session actions write straight to disk and refresh `docs/data.json`.
+- **Cloud / phone mode (GitHub Pages):** Enable **Settings → Pages → Deploy from branch `main` / `/docs`**. Every `daily-digest.yml` run updates `docs/data.json` automatically. From the UI's **GitHub sync settings**, you can optionally save a fine-grained PAT (`Actions: Write` on this repo) in browser `localStorage` to dispatch `rate-digest.yml`, `clip-link.yml`, and `queue-action.yml` with one click — or copy commands for Antigravity chat / CLI.
 
 ## Configuration & GitHub Secrets
 
@@ -68,22 +79,25 @@ All state lives in plain, git-tracked files—no SQLite, no hosted DB, no scrapi
 
 - `taste.md` — Evolving ranking rubric, focus weights, penalties, and 5-item/day output contract.
 - `feeds.yaml` — Seeded RSS/Atom/YouTube feeds and Hacker News API filters (`min_score: 100`).
-- `run_digest.py` — Single-file CLI implementing `run`, `rate`, `calibrate`, `build-ui`, and `serve`.
+- `run_digest.py` — Single-file CLI implementing `run`, `rate`, `clip`, `queue`, `calibrate`, `build-ui`, and `serve`.
 - `docs/` — Zero-build Vanilla HTML/CSS/JS editorial UI (`index.html`, `styles.css`, `app.js`, generated `data.json`).
 - `digests/YYYY-MM-DD.md` — Daily rendered digests (max 5 items: 4 high-alignment + 1 wild card).
-- `seen.jsonl` — Append-only history of shown URLs for deduplication.
-- `feedback.jsonl` — Append-only `+`/`-`/`skip` ratings and 1-line notes.
+- `seen.jsonl` — Append-only history of shown/clipped URLs for deduplication.
+- `feedback.jsonl` — Append-only `+`/`-`/`skip` ratings, manual clips (`origin: "manual_clip"`), and evening takeaways (`origin: "evening_takeaway"`).
+- `reading_queue.jsonl` & `learning_queue.md` — Append-only Evening Learning Session queue and human-readable reading checklist.
 - `people.md` — Auto-maintained table of recurring `+` authors (preserves manual notes below `<!-- manual-notes -->`).
 
 ### Local Interface
 
 - [`run_digest.py:main`](run_digest.py) / [`run_digest.py:build_parser`](run_digest.py) — CLI entry point with subcommands:
   - `run [--hours 48] [--date YYYY-MM-DD] [--model ...] [--thinking-level MEDIUM] [--max-candidates 80] [--mock] [--dry-run] [--no-telegram]`
-  - `rate [--date YYYY-MM-DD] [--ratings "1:+ note,3:- note"]`
+  - `rate [--date YYYY-MM-DD] [--ratings "1:+ note,3:- note"] [--queue-liked]`
+  - `clip --url <URL> [--title ...] [--author ...] [--category ...] [--note ...] [--no-queue]`
+  - `queue {list | promote [--date ...] [--ranks ...] | done <id> [--takeaway ...] | remove <id>}`
   - `calibrate [--days 7] [--model ...] [--thinking-level MEDIUM] [--mock]`
-  - `build-ui` — Compiles `digests/`, `feedback.jsonl`, `people.md`, `feeds.yaml`, and `taste.md` into `docs/data.json`.
-  - `serve [--host 127.0.0.1] [--port 8765]` — Serves `docs/` plus `GET /api/data` and `POST /api/rate`.
-- Core functions: `fetch_all_candidates`, `dedupe_and_cap_candidates`, `rerank_with_gemini`, `rerank_mock`, `format_digest_markdown`, `parse_digest_markdown`, `parse_ratings_arg`, `log_ratings`, `update_people_md`, `build_ui_data`, `write_ui_data`.
+  - `build-ui` — Compiles digests, feedback, clips, evening queue, people, feeds, and taste into `docs/data.json`.
+  - `serve [--host 127.0.0.1] [--port 8765]` — Serves `docs/` plus `GET /api/data`, `POST /api/rate`, `POST /api/clip`, and `POST /api/queue`.
+- Core functions: `fetch_all_candidates`, `dedupe_and_cap_candidates`, `build_taste_memory`, `rerank_with_gemini`, `rerank_mock`, `clip_external_link`, `queue_promote_digest`, `queue_update_status`, `reduce_reading_queue`, `update_learning_queue_md`, `log_ratings`, `update_people_md`, `build_ui_data`, `write_ui_data`.
 
 ### Invariants
 
@@ -95,8 +109,8 @@ All state lives in plain, git-tracked files—no SQLite, no hosted DB, no scrapi
 
 ### Side Effects
 
-- **Network**: HTTP GET to configured feeds in `feeds.yaml`; HTTP POST to Gemini OpenAI-compatible `chat/completions` endpoint (unless `--mock`); optional HTTP POST to Telegram Bot API `sendMessage`; optional local HTTP server (`serve`).
-- **Filesystem**: `run` writes `digests/YYYY-MM-DD.md`, appends `seen.jsonl`, and refreshes `docs/data.json` (skipped on `--dry-run`); `rate` (and `POST /api/rate`) appends `feedback.jsonl`, rewrites the generated section of `people.md`, and refreshes `docs/data.json`.
+- **Network**: HTTP GET to configured feeds in `feeds.yaml` and best-effort metadata fetch on `clip`; HTTP POST to Gemini OpenAI-compatible `chat/completions` endpoint (unless `--mock`); optional HTTP POST to Telegram Bot API `sendMessage`; optional local HTTP server (`serve`).
+- **Filesystem**: `run` writes `digests/YYYY-MM-DD.md`, appends `seen.jsonl`, and refreshes `docs/data.json` (skipped on `--dry-run`); `rate` / `clip` / `queue` update `feedback.jsonl`, `seen.jsonl`, `people.md`, `reading_queue.jsonl`, `learning_queue.md`, and `docs/data.json`.
 
 ### Verification
 

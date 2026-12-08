@@ -17,6 +17,7 @@ import concurrent.futures
 import dataclasses
 import difflib
 import functools
+import hashlib
 import html
 import http.server
 import json
@@ -42,6 +43,8 @@ FEEDS_PATH = REPO_ROOT / "feeds.yaml"
 SEEN_PATH = REPO_ROOT / "seen.jsonl"
 FEEDBACK_PATH = REPO_ROOT / "feedback.jsonl"
 PEOPLE_PATH = REPO_ROOT / "people.md"
+QUEUE_PATH = REPO_ROOT / "reading_queue.jsonl"
+LEARNING_QUEUE_MD_PATH = REPO_ROOT / "learning_queue.md"
 DIGESTS_DIR = REPO_ROOT / "digests"
 DOCS_DIR = REPO_ROOT / "docs"
 UI_DATA_PATH = DOCS_DIR / "data.json"
@@ -491,6 +494,7 @@ def rerank_with_gemini(
     api_key: str,
     model: str,
     thinking_level: str,
+    taste_memory: dict[str, Any] | None = None,
 ) -> list[DigestItem]:
     target_count = min(MAX_ITEMS_PER_DAY, len(candidates))
     schema = {
@@ -556,10 +560,13 @@ def rerank_with_gemini(
     }
 
     system_prompt = (
-        "You are a ruthlessly selective research editor curating a personal daily discovery radar.\n"
-        "Follow taste.md strictly:\n"
+        "You are a ruthlessly selective research editor and personalized recommendation engine "
+        "curating a daily discovery radar.\n"
+        "Follow taste.md and the user's Learned Taste Memory strictly:\n"
         "- Hard cap: at most 5 items (aim for 4 high-alignment items + 1 wild card from an adjacent "
         "or contrarian domain when candidates permit).\n"
+        "- Treat manually clipped links, '+' upvotes, and evening-session takeaways as strong positive "
+        "taste exemplars; treat '-' ratings as negative patterns to actively avoid.\n"
         "- Only pick items from the provided candidate list using their exact integer candidate_id.\n"
         "- Never invent URLs, stats, or claims not supported by the candidate metadata.\n"
         "- Always extract the specific human author/creator name when present in the metadata.\n"
@@ -580,11 +587,19 @@ def rerank_with_gemini(
         for idx, c in enumerate(candidates)
     ]
 
+    memory_block = ""
+    if taste_memory and any(taste_memory.values()):
+        memory_block = (
+            "## Learned Taste Memory (recent manual clips, upvotes, dislikes, and evening takeaways)\n"
+            f"{json.dumps(taste_memory, ensure_ascii=False, indent=2)}\n\n"
+        )
+
     user_prompt = (
         "## taste.md\n"
         f"{taste_md.strip()}\n\n"
         "## people.md (previously upvoted voices, if any)\n"
         f"{people_md.strip()}\n\n"
+        f"{memory_block}"
         f"## Candidates ({len(serialized_candidates)} items)\n"
         f"{json.dumps(serialized_candidates, ensure_ascii=False, indent=2)}\n"
     )
@@ -1070,6 +1085,7 @@ def cmd_run(args: argparse.Namespace) -> int:
             args.thinking_level or os.environ.get("GEMINI_THINKING_LEVEL", DEFAULT_THINKING_LEVEL)
         ).upper()
         print(f"Reranking {len(fresh)} candidates with {model} (thinking={thinking})...", file=sys.stderr)
+        taste_memory = build_taste_memory()
         items = rerank_with_gemini(
             fresh,
             taste_md,
@@ -1077,6 +1093,7 @@ def cmd_run(args: argparse.Namespace) -> int:
             api_key=api_key,
             model=model,
             thinking_level=thinking,
+            taste_memory=taste_memory,
         )
         model_label = f"{model} ({thinking})"
 
@@ -1134,8 +1151,481 @@ def cmd_run(args: argparse.Namespace) -> int:
     return 0
 
 
+class _PageMetaParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self._in_title = False
+        self.title_parts: list[str] = []
+        self.meta: dict[str, str] = {}
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        t = tag.lower()
+        if t == "title":
+            self._in_title = True
+        elif t == "meta":
+            attr_map = {k.lower(): (v or "").strip() for k, v in attrs if k}
+            key = (attr_map.get("property") or attr_map.get("name") or "").lower()
+            val = attr_map.get("content") or ""
+            if key and val and key not in self.meta:
+                self.meta[key] = val
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag.lower() == "title":
+            self._in_title = False
+
+    def handle_data(self, data: str) -> None:
+        if self._in_title:
+            self.title_parts.append(data)
+
+
+def fetch_url_metadata(url: str) -> dict[str, str]:
+    """Best-effort fetch of page title, author, and site name for a clipped URL."""
+    host = urlparse(url).netloc.removeprefix("www.") or "External"
+    fallback = {"title": host, "author": host, "source": host}
+    try:
+        with httpx.Client(
+            headers={"User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8"},
+            timeout=10.0,
+            follow_redirects=True,
+        ) as client:
+            resp = client.get(url)
+            resp.raise_for_status()
+            snippet = resp.text[:120_000]
+        parser = _PageMetaParser()
+        parser.feed(snippet)
+        title = (
+            parser.meta.get("og:title")
+            or parser.meta.get("twitter:title")
+            or " ".join("".join(parser.title_parts).split())
+            or host
+        )
+        author = (
+            parser.meta.get("author")
+            or parser.meta.get("article:author")
+            or parser.meta.get("twitter:creator")
+            or parser.meta.get("og:site_name")
+            or host
+        )
+        source = parser.meta.get("og:site_name") or host
+        return {
+            "title": strip_html(title, max_chars=220) or host,
+            "author": _clean_author_name(author.lstrip("@")) or host,
+            "source": strip_html(source, max_chars=100) or host,
+        }
+    except Exception:
+        return fallback
+
+
+def make_item_id(url: str) -> str:
+    norm = normalize_url(url) or url.strip()
+    return hashlib.sha256(norm.encode("utf-8")).hexdigest()[:12]
+
+
+def reduce_reading_queue(queue_path: Path = QUEUE_PATH) -> dict[str, list[dict[str, Any]]]:
+    """Reduce append-only reading_queue.jsonl into active and completed evening-session lists."""
+    items: dict[str, dict[str, Any]] = {}
+    for row in read_jsonl(queue_path):
+        item_id = str(row.get("id") or "").strip()
+        if not item_id:
+            url = str(row.get("url") or "").strip()
+            if not url:
+                continue
+            item_id = make_item_id(url)
+        status = str(row.get("status") or "queued").strip().lower()
+        ts = str(row.get("timestamp") or "")
+        existing = items.get(item_id)
+        if existing is None:
+            existing = {
+                "id": item_id,
+                "title": str(row.get("title") or "").strip(),
+                "url": str(row.get("url") or "").strip(),
+                "normalized_url": str(row.get("normalized_url") or normalize_url(str(row.get("url") or ""))),
+                "author": str(row.get("author") or "").strip(),
+                "source": str(row.get("source") or "").strip(),
+                "category": str(row.get("category") or "AI & Agents").strip(),
+                "origin": str(row.get("origin") or "digest").strip(),
+                "digest_date": str(row.get("digest_date") or "").strip(),
+                "note": str(row.get("note") or "").strip(),
+                "why_it_passed": str(row.get("why_it_passed") or "").strip(),
+                "takeaway": str(row.get("takeaway") or "").strip(),
+                "status": status,
+                "queued_at": ts,
+                "updated_at": ts,
+                "completed_at": ts if status == "done" else "",
+            }
+            items[item_id] = existing
+        else:
+            for field in ("title", "url", "normalized_url", "author", "source", "category", "origin", "digest_date", "why_it_passed"):
+                if row.get(field):
+                    existing[field] = str(row[field]).strip()
+            if row.get("note"):
+                existing["note"] = str(row["note"]).strip()
+            if row.get("takeaway") is not None and str(row.get("takeaway")).strip():
+                existing["takeaway"] = str(row["takeaway"]).strip()
+            existing["status"] = status
+            existing["updated_at"] = ts
+            if status == "done":
+                existing["completed_at"] = ts
+            elif status == "queued" and not existing["queued_at"]:
+                existing["queued_at"] = ts
+
+    active = sorted(
+        [e for e in items.values() if e["status"] == "queued"],
+        key=lambda x: x["queued_at"],
+        reverse=True,
+    )
+    completed = sorted(
+        [e for e in items.values() if e["status"] == "done"],
+        key=lambda x: x["completed_at"] or x["updated_at"],
+        reverse=True,
+    )
+    return {"active": active, "completed": completed}
+
+
+def update_learning_queue_md(
+    queue_path: Path = QUEUE_PATH, md_path: Path = LEARNING_QUEUE_MD_PATH
+) -> None:
+    reduced = reduce_reading_queue(queue_path)
+    active = reduced["active"]
+    completed = reduced["completed"]
+
+    lines = [
+        "# Evening Learning Session",
+        "",
+        "> Auto-updated from `reading_queue.jsonl`. Promote `+` digest picks or clip external links to build tonight's reading list.",
+        "",
+        f"## Tonight's Queue ({len(active)})",
+        "",
+    ]
+    if active:
+        for idx, item in enumerate(active, start=1):
+            origin_tag = f"Digest {item['digest_date']}" if item["origin"] == "digest" and item["digest_date"] else "Manual Clip"
+            note_part = item["note"] or item["why_it_passed"]
+            lines.append(f"{idx}. [{item['title']}]({item['url']}) — **{item['author']}** ({item['source']}) · `{item['category']}` · _{origin_tag}_ (`{item['id']}`)")
+            if note_part:
+                lines.append(f"   - {note_part}")
+    else:
+        lines.append("_Queue is empty. Promote `+` items from a daily digest or clip an external link._")
+
+    lines.extend(["", f"## Completed ({len(completed)})", ""])
+    if completed:
+        for item in completed[:30]:
+            done_day = (item["completed_at"] or item["updated_at"])[:10]
+            takeaway = f" — Takeaway: {item['takeaway']}" if item["takeaway"] else ""
+            lines.append(f"- [{done_day}] [{item['title']}]({item['url']}) ({item['author']}){takeaway}")
+    else:
+        lines.append("_None completed yet._")
+
+    lines.append("")
+    md_path.write_text("\n".join(lines), encoding="utf-8")
+
+
+def queue_add_item(
+    *,
+    title: str,
+    url: str,
+    author: str,
+    source: str,
+    category: str = "AI & Agents",
+    origin: str = "digest",
+    digest_date: str = "",
+    note: str = "",
+    why_it_passed: str = "",
+    queue_path: Path = QUEUE_PATH,
+    md_path: Path = LEARNING_QUEUE_MD_PATH,
+    refresh_ui: bool = True,
+) -> dict[str, Any]:
+    now_iso = datetime.now(tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    item_id = make_item_id(url)
+    record = {
+        "id": item_id,
+        "timestamp": now_iso,
+        "status": "queued",
+        "title": title.strip(),
+        "url": url.strip(),
+        "normalized_url": normalize_url(url),
+        "author": author.strip(),
+        "source": source.strip(),
+        "category": category.strip() or "AI & Agents",
+        "origin": origin,
+        "digest_date": digest_date,
+        "note": " ".join(note.split()),
+        "why_it_passed": " ".join(why_it_passed.split()),
+        "takeaway": "",
+    }
+    append_jsonl(queue_path, [record])
+    update_learning_queue_md(queue_path, md_path)
+    if refresh_ui and DOCS_DIR.exists():
+        write_ui_data()
+    return record
+
+
+def queue_promote_digest(
+    digest_date: str | None = None,
+    ranks: list[int] | None = None,
+    *,
+    queue_path: Path = QUEUE_PATH,
+    md_path: Path = LEARNING_QUEUE_MD_PATH,
+    feedback_path: Path = FEEDBACK_PATH,
+) -> list[dict[str, Any]]:
+    digest_path = find_digest_path(digest_date)
+    resolved_date = digest_path.stem
+    items = parse_digest_markdown(digest_path)
+    by_rank = {item.rank: item for item in items}
+
+    latest_fb: dict[int, dict[str, Any]] = {}
+    for row in read_jsonl(feedback_path):
+        if str(row.get("digest_date") or "") == resolved_date and isinstance(row.get("rank"), int):
+            latest_fb[row["rank"]] = row
+
+    if ranks is None:
+        target_ranks = [r for r, fb in sorted(latest_fb.items()) if fb.get("rating") == "+"]
+    else:
+        target_ranks = ranks
+
+    existing_active_ids = {i["id"] for i in reduce_reading_queue(queue_path)["active"]}
+    added: list[dict[str, Any]] = []
+    for rank in target_ranks:
+        item = by_rank.get(rank)
+        if item is None:
+            continue
+        item_id = make_item_id(item.url)
+        if item_id in existing_active_ids:
+            continue
+        note = str((latest_fb.get(rank) or {}).get("note") or "")
+        rec = queue_add_item(
+            title=item.title,
+            url=item.url,
+            author=item.author,
+            source=item.source,
+            category=item.category,
+            origin="digest",
+            digest_date=resolved_date,
+            note=note,
+            why_it_passed=item.why_it_passed,
+            queue_path=queue_path,
+            md_path=md_path,
+            refresh_ui=False,
+        )
+        added.append(rec)
+        existing_active_ids.add(item_id)
+
+    if added and DOCS_DIR.exists():
+        write_ui_data()
+    return added
+
+
+def queue_update_status(
+    item_id: str,
+    status: str,
+    takeaway: str = "",
+    *,
+    queue_path: Path = QUEUE_PATH,
+    md_path: Path = LEARNING_QUEUE_MD_PATH,
+    feedback_path: Path = FEEDBACK_PATH,
+) -> dict[str, Any]:
+    if status not in ("queued", "done", "removed"):
+        raise ValueError(f"Invalid queue status '{status}'.")
+    reduced = reduce_reading_queue(queue_path)
+    all_items = {i["id"]: i for i in reduced["active"] + reduced["completed"]}
+    target = all_items.get(item_id)
+    if target is None:
+        raise KeyError(f"Queue item '{item_id}' not found.")
+
+    now_iso = datetime.now(tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    clean_takeaway = " ".join(takeaway.split())
+    event = {
+        "id": item_id,
+        "timestamp": now_iso,
+        "status": status,
+        "title": target["title"],
+        "url": target["url"],
+        "normalized_url": target["normalized_url"],
+        "author": target["author"],
+        "source": target["source"],
+        "category": target["category"],
+        "origin": target["origin"],
+        "digest_date": target["digest_date"],
+        "note": target["note"],
+        "why_it_passed": target["why_it_passed"],
+        "takeaway": clean_takeaway or target["takeaway"],
+    }
+    append_jsonl(queue_path, [event])
+    update_learning_queue_md(queue_path, md_path)
+
+    # When finishing an evening learning item with a takeaway, record it as strong positive taste signal.
+    if status == "done" and clean_takeaway:
+        append_jsonl(
+            feedback_path,
+            [
+                {
+                    "timestamp": now_iso,
+                    "digest_date": target["digest_date"] or datetime.now(tz=DEFAULT_TZ).strftime("%Y-%m-%d"),
+                    "rank": None,
+                    "rating": "+",
+                    "origin": "evening_takeaway",
+                    "note": clean_takeaway,
+                    "title": target["title"],
+                    "author": target["author"],
+                    "source": target["source"],
+                    "url": target["url"],
+                    "category": target["category"],
+                    "score": 10,
+                }
+            ],
+        )
+        update_people_md(feedback_path, PEOPLE_PATH)
+
+    if DOCS_DIR.exists():
+        write_ui_data()
+    return event
+
+
+def clip_external_link(
+    *,
+    url: str,
+    title: str = "",
+    author: str = "",
+    source: str = "",
+    category: str = "AI & Agents",
+    note: str = "",
+    add_to_queue: bool = True,
+    fetch_meta: bool = True,
+    feedback_path: Path = FEEDBACK_PATH,
+    seen_path: Path = SEEN_PATH,
+    people_path: Path = PEOPLE_PATH,
+    queue_path: Path = QUEUE_PATH,
+    md_path: Path = LEARNING_QUEUE_MD_PATH,
+) -> dict[str, Any]:
+    url = url.strip()
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ValueError(f"Invalid URL '{url}'. Must start with http:// or https://.")
+
+    host = parsed.netloc.removeprefix("www.")
+    meta = fetch_url_metadata(url) if (fetch_meta and (not title or not author or not source)) else {}
+    resolved_title = title.strip() or meta.get("title") or host
+    resolved_author = _clean_author_name(author.strip()) or meta.get("author") or host
+    resolved_source = source.strip() or meta.get("source") or host
+    resolved_category = category.strip() or "AI & Agents"
+    clean_note = " ".join(note.split())
+    now_iso = datetime.now(tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    today_str = datetime.now(tz=DEFAULT_TZ).strftime("%Y-%m-%d")
+
+    feedback_record = {
+        "timestamp": now_iso,
+        "digest_date": today_str,
+        "rank": None,
+        "rating": "+",
+        "origin": "manual_clip",
+        "note": clean_note,
+        "title": resolved_title,
+        "author": resolved_author,
+        "source": resolved_source,
+        "url": url,
+        "category": resolved_category,
+        "score": 10,
+    }
+    append_jsonl(feedback_path, [feedback_record])
+
+    # Mark URL as seen so future digests won't re-surface a link the user already found.
+    append_jsonl(
+        seen_path,
+        [
+            {
+                "date": today_str,
+                "recorded_at": now_iso,
+                "rank": 0,
+                "origin": "manual_clip",
+                "title": resolved_title,
+                "author": resolved_author,
+                "source": resolved_source,
+                "url": url,
+                "normalized_url": normalize_url(url),
+                "score": 10,
+                "category": resolved_category,
+                "is_wildcard": resolved_category.lower() == "wild card",
+            }
+        ],
+    )
+
+    update_people_md(feedback_path, people_path)
+
+    queue_item = None
+    if add_to_queue:
+        queue_item = queue_add_item(
+            title=resolved_title,
+            url=url,
+            author=resolved_author,
+            source=resolved_source,
+            category=resolved_category,
+            origin="manual_clip",
+            digest_date=today_str,
+            note=clean_note,
+            queue_path=queue_path,
+            md_path=md_path,
+            refresh_ui=False,
+        )
+
+    if DOCS_DIR.exists():
+        write_ui_data()
+
+    return {"feedback": feedback_record, "queue_item": queue_item}
+
+
+def build_taste_memory(
+    feedback_path: Path = FEEDBACK_PATH,
+    queue_path: Path = QUEUE_PATH,
+    max_per_bucket: int = 12,
+) -> dict[str, list[dict[str, str]]]:
+    """Build compact learned-taste exemplars from clips, ratings, and completed evening takeaways."""
+    rows = read_jsonl(feedback_path)
+    manual_clips: list[dict[str, str]] = []
+    liked: list[dict[str, str]] = []
+    disliked: list[dict[str, str]] = []
+
+    for row in reversed(rows):
+        origin = str(row.get("origin") or "digest")
+        rating = str(row.get("rating") or "").strip().lower()
+        item = {
+            "title": str(row.get("title") or ""),
+            "author": str(row.get("author") or ""),
+            "source": str(row.get("source") or ""),
+            "category": str(row.get("category") or ""),
+            "note": str(row.get("note") or ""),
+        }
+        if origin == "manual_clip" and len(manual_clips) < max_per_bucket:
+            manual_clips.append(item)
+        elif rating == "+" and origin != "evening_takeaway" and len(liked) < max_per_bucket:
+            liked.append(item)
+        elif rating == "-" and len(disliked) < max_per_bucket:
+            disliked.append(item)
+
+    completed = reduce_reading_queue(queue_path)["completed"]
+    takeaways = [
+        {
+            "title": c["title"],
+            "author": c["author"],
+            "source": c["source"],
+            "takeaway": c["takeaway"],
+        }
+        for c in completed
+        if c.get("takeaway")
+    ][:max_per_bucket]
+
+    return {
+        "manual_clips_high_signal": manual_clips,
+        "liked_digest_items": liked,
+        "disliked_items_avoid": disliked,
+        "evening_learning_takeaways": takeaways,
+    }
+
+
 def log_ratings(
-    digest_date: str | None, ratings_to_log: list[tuple[int, str, str]]
+    digest_date: str | None,
+    ratings_to_log: list[tuple[int, str, str]],
+    *,
+    promote_liked: bool = False,
 ) -> list[dict[str, Any]]:
     digest_path = find_digest_path(digest_date)
     resolved_date = digest_path.stem
@@ -1146,6 +1636,7 @@ def log_ratings(
 
     now_iso = datetime.now(tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     records: list[dict[str, Any]] = []
+    liked_ranks: list[int] = []
     for rank, rating, note in ratings_to_log:
         rating_norm = rating.strip().lower()
         if rating_norm not in ("+", "-", "skip"):
@@ -1154,12 +1645,15 @@ def log_ratings(
         if item is None:
             print(f"[warn] rank {rank} not found in {digest_path.name}; skipping.", file=sys.stderr)
             continue
+        if rating_norm == "+":
+            liked_ranks.append(item.rank)
         records.append(
             {
                 "timestamp": now_iso,
                 "digest_date": resolved_date,
                 "rank": item.rank,
                 "rating": rating_norm,
+                "origin": "digest",
                 "note": " ".join(note.split()),
                 "title": item.title,
                 "author": item.author,
@@ -1175,6 +1669,8 @@ def log_ratings(
 
     append_jsonl(FEEDBACK_PATH, records)
     update_people_md(FEEDBACK_PATH, PEOPLE_PATH)
+    if promote_liked and liked_ranks:
+        queue_promote_digest(resolved_date, ranks=liked_ranks)
     if DOCS_DIR.exists():
         write_ui_data()
     return records
@@ -1208,13 +1704,65 @@ def cmd_rate(args: argparse.Namespace) -> int:
                 continue
             ratings_to_log.append((item.rank, m.group(1).lower(), " ".join((m.group(2) or "").split())))
 
-    records = log_ratings(digest_date, ratings_to_log)
+    records = log_ratings(digest_date, ratings_to_log, promote_liked=bool(getattr(args, "queue_liked", False)))
     if not records:
         print("No valid ratings recorded.", file=sys.stderr)
         return 1
 
-    print(f"Logged {len(records)} rating(s) to feedback.jsonl and updated people.md.")
+    extra = " and promoted `+` items to Evening Learning Session" if getattr(args, "queue_liked", False) else ""
+    print(f"Logged {len(records)} rating(s) to feedback.jsonl, updated people.md{extra}.")
     return 0
+
+
+def cmd_clip(args: argparse.Namespace) -> int:
+    res = clip_external_link(
+        url=args.url,
+        title=args.title or "",
+        author=args.author or "",
+        source=args.source or "",
+        category=args.category or "AI & Agents",
+        note=args.note or "",
+        add_to_queue=not args.no_queue,
+    )
+    fb = res["feedback"]
+    q_msg = " + queued for Evening Learning Session" if res["queue_item"] else ""
+    print(f"Clipped '{fb['title']}' ({fb['author']} — {fb['source']}) into taste memory{q_msg}.")
+    return 0
+
+
+def cmd_queue(args: argparse.Namespace) -> int:
+    action = args.queue_action
+    if action == "list":
+        reduced = reduce_reading_queue(QUEUE_PATH)
+        active = reduced["active"]
+        if not active:
+            print("Evening Learning queue is empty.")
+            return 0
+        print(f"Evening Learning Session ({len(active)} queued):\n")
+        for idx, item in enumerate(active, start=1):
+            print(f"{idx}. [{item['id']}] {item['title']} — {item['author']} ({item['source']})")
+            print(f"   {item['url']}")
+            if item["note"] or item["why_it_passed"]:
+                print(f"   Note: {item['note'] or item['why_it_passed']}")
+        return 0
+
+    if action == "promote":
+        ranks = [int(x.strip()) for x in args.ranks.split(",") if x.strip()] if args.ranks else None
+        added = queue_promote_digest(args.date, ranks=ranks)
+        print(f"Promoted {len(added)} item(s) to Evening Learning Session (reading_queue.jsonl & learning_queue.md).")
+        return 0
+
+    if action == "done":
+        ev = queue_update_status(args.item_id, "done", takeaway=args.takeaway or "")
+        print(f"Marked '{ev['title']}' as learned.")
+        return 0
+
+    if action == "remove":
+        ev = queue_update_status(args.item_id, "removed")
+        print(f"Removed '{ev['title']}' from Evening Learning Session.")
+        return 0
+
+    return 1
 
 
 def _recent_feedback(days: int) -> list[dict[str, Any]]:
@@ -1266,10 +1814,12 @@ def _calibrate_with_gemini(
     }
 
     system_prompt = (
-        "You calibrate a personal discovery radar rubric (taste.md) from the last 7 days of feedback.\n"
+        "You calibrate a personal discovery radar rubric (taste.md) from the last 7 days of feedback "
+        "(including manual_clip external links and evening_takeaway learning notes).\n"
         "Rules:\n"
         "- Propose only minimal, surgical updates to taste.md backed by explicit user feedback.\n"
         "- Preserve the overall structure and Output Contract of taste.md.\n"
+        "- Highlight domains/blogs from manual_clip entries as concrete new RSS/Atom feed candidates for feeds.yaml.\n"
         "- Suggest recurring '+' authors to follow directly and noisy sources to tighten or prune.\n"
         "- Be concise and concrete."
     )
@@ -1300,6 +1850,7 @@ def _calibrate_heuristic(recent: list[dict[str, Any]], taste_md: str) -> dict[st
     minus_notes = [r["note"] for r in recent if r.get("rating") == "-" and r.get("note")]
 
     author_up: dict[str, int] = defaultdict(int)
+    clip_domains: dict[str, int] = defaultdict(int)
     source_stats: dict[str, dict[str, int]] = defaultdict(lambda: {"+": 0, "-": 0, "skip": 0})
     for r in recent:
         rating = r.get("rating", "skip")
@@ -1308,6 +1859,10 @@ def _calibrate_heuristic(recent: list[dict[str, Any]], taste_md: str) -> dict[st
             source_stats[source][rating] += 1
         if rating == "+" and r.get("author"):
             author_up[str(r["author"])] += 1
+        if r.get("origin") == "manual_clip" and r.get("url"):
+            host = urlparse(str(r["url"])).netloc.removeprefix("www.")
+            if host:
+                clip_domains[host] += 1
 
     proposed_lines = taste_md.splitlines()
     if plus_notes:
@@ -1335,9 +1890,13 @@ def _calibrate_heuristic(recent: list[dict[str, Any]], taste_md: str) -> dict[st
         f"Promote {author} ({count}x `+` in window) — check if they have a personal blog/RSS feed."
         for author, count in sorted(author_up.items(), key=lambda x: -x[1])
         if count >= 2
-    ] or ["Keep rating digests to surface authors with 2+ upvotes."]
+    ] or ["Keep rating digests or clipping links to surface authors with 2+ upvotes."]
 
     feed_suggestions: list[str] = []
+    for host, count in sorted(clip_domains.items(), key=lambda x: -x[1]):
+        feed_suggestions.append(
+            f"Consider adding an RSS/Atom feed for `{host}` ({count} manually clipped link(s))."
+        )
     for src, counts in sorted(source_stats.items()):
         if counts["-"] >= 2 and counts["-"] > counts["+"]:
             feed_suggestions.append(
@@ -1429,21 +1988,38 @@ def cmd_calibrate(args: argparse.Namespace) -> int:
 
 
 def build_ui_data() -> dict[str, Any]:
-    """Compile digests, feedback, people, taste, and sources into docs/data.json."""
+    """Compile digests, feedback, clips, evening queue, people, taste, and sources into docs/data.json."""
     feedback_rows = read_jsonl(FEEDBACK_PATH)
     latest_feedback: dict[tuple[str, int], dict[str, Any]] = {}
     author_stats: dict[str, dict[str, Any]] = {}
+    manual_clips: list[dict[str, Any]] = []
 
     for row in feedback_rows:
         d_date = str(row.get("digest_date") or "")
         rank = row.get("rank")
         rating = str(row.get("rating") or "").strip().lower()
+        origin = str(row.get("origin") or "digest")
         if d_date and isinstance(rank, int) and rating in ("+", "-", "skip"):
             latest_feedback[(d_date, rank)] = {
                 "rating": rating,
                 "note": str(row.get("note") or ""),
                 "timestamp": str(row.get("timestamp") or ""),
             }
+
+        if origin == "manual_clip" and row.get("url"):
+            manual_clips.append(
+                {
+                    "id": make_item_id(str(row["url"])),
+                    "timestamp": str(row.get("timestamp") or ""),
+                    "date": d_date,
+                    "title": str(row.get("title") or ""),
+                    "url": str(row.get("url") or ""),
+                    "author": str(row.get("author") or ""),
+                    "source": str(row.get("source") or ""),
+                    "category": str(row.get("category") or "AI & Agents"),
+                    "note": str(row.get("note") or ""),
+                }
+            )
 
         if rating in ("+", "-"):
             author = str(row.get("author") or "").strip()
@@ -1472,6 +2048,10 @@ def build_ui_data() -> dict[str, Any]:
                 if note and rating == "+" and note not in entry["notes"]:
                     entry["notes"].append(note)
 
+    queue_state = reduce_reading_queue(QUEUE_PATH)
+    active_queue_ids = {q["id"] for q in queue_state["active"]}
+    done_queue_ids = {q["id"] for q in queue_state["completed"]}
+
     digests: list[dict[str, Any]] = []
     total_items = 0
     if DIGESTS_DIR.exists():
@@ -1488,8 +2068,17 @@ def build_ui_data() -> dict[str, Any]:
             serialized_items = []
             for item in items:
                 fb = latest_feedback.get((md_path.stem, item.rank))
+                item_id = make_item_id(item.url)
+                q_status = (
+                    "queued"
+                    if item_id in active_queue_ids
+                    else "done"
+                    if item_id in done_queue_ids
+                    else None
+                )
                 serialized_items.append(
                     {
+                        "id": item_id,
                         "rank": item.rank,
                         "title": item.title,
                         "author": item.author,
@@ -1500,6 +2089,7 @@ def build_ui_data() -> dict[str, Any]:
                         "is_wildcard": item.is_wildcard,
                         "why_it_passed": item.why_it_passed,
                         "feedback": fb,
+                        "queue_status": q_status,
                     }
                 )
             digests.append(
@@ -1553,8 +2143,13 @@ def build_ui_data() -> dict[str, Any]:
             "up": rating_counts["+"],
             "down": rating_counts["-"],
             "skip": rating_counts["skip"],
+            "manual_clips": len(manual_clips),
+            "queue_active": len(queue_state["active"]),
+            "queue_completed": len(queue_state["completed"]),
         },
         "digests": digests,
+        "queue": queue_state,
+        "clips": list(reversed(manual_clips)),
         "people": {
             "recurring": recurring,
             "watchlist": watchlist,
@@ -1577,7 +2172,8 @@ def cmd_build_ui(_args: argparse.Namespace) -> int:
     payload = write_ui_data(UI_DATA_PATH)
     print(
         f"Built {UI_DATA_PATH.relative_to(REPO_ROOT)} "
-        f"({payload['stats']['total_digests']} digest(s), {payload['stats']['total_rated']} rated item(s))."
+        f"({payload['stats']['total_digests']} digest(s), {payload['stats']['total_rated']} rated, "
+        f"{payload['stats']['queue_active']} queued for evening)."
     )
     return 0
 
@@ -1592,6 +2188,11 @@ class _RadarHTTPHandler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
+    def _read_json_body(self) -> dict[str, Any]:
+        length = int(self.headers.get("Content-Length", "0"))
+        raw = self.rfile.read(length).decode("utf-8")
+        return json.loads(raw or "{}")
+
     def do_GET(self) -> None:
         if self.path.split("?", 1)[0] == "/api/data":
             self._send_json(200, build_ui_data())
@@ -1599,33 +2200,58 @@ class _RadarHTTPHandler(http.server.SimpleHTTPRequestHandler):
         super().do_GET()
 
     def do_POST(self) -> None:
-        if self.path.split("?", 1)[0] != "/api/rate":
-            self._send_json(404, {"error": "Not found"})
-            return
+        route = self.path.split("?", 1)[0]
         try:
-            length = int(self.headers.get("Content-Length", "0"))
-            raw = self.rfile.read(length).decode("utf-8")
-            body = json.loads(raw)
-            digest_date = str(body.get("date") or "").strip() or None
-            entries = body.get("ratings") or []
-            if not isinstance(entries, list) or not entries:
-                self._send_json(400, {"error": "Provide a non-empty 'ratings' list."})
+            body = self._read_json_body()
+            if route == "/api/rate":
+                digest_date = str(body.get("date") or "").strip() or None
+                entries = body.get("ratings") or []
+                promote_liked = bool(body.get("promote_liked", False))
+                if not isinstance(entries, list) or not entries:
+                    self._send_json(400, {"error": "Provide a non-empty 'ratings' list."})
+                    return
+                parsed: list[tuple[int, str, str]] = [
+                    (int(e["rank"]), str(e["rating"]), str(e.get("note") or ""))
+                    for e in entries
+                ]
+                saved = log_ratings(digest_date, parsed, promote_liked=promote_liked)
+                self._send_json(200, {"ok": True, "saved": len(saved), "data": build_ui_data()})
                 return
-            parsed: list[tuple[int, str, str]] = []
-            for entry in entries:
-                rank = int(entry["rank"])
-                rating = str(entry["rating"])
-                note = str(entry.get("note") or "")
-                parsed.append((rank, rating, note))
-            saved = log_ratings(digest_date, parsed)
-            self._send_json(
-                200,
-                {
-                    "ok": True,
-                    "saved": len(saved),
-                    "data": build_ui_data(),
-                },
-            )
+
+            if route == "/api/clip":
+                url = str(body.get("url") or "").strip()
+                res = clip_external_link(
+                    url=url,
+                    title=str(body.get("title") or ""),
+                    author=str(body.get("author") or ""),
+                    source=str(body.get("source") or ""),
+                    category=str(body.get("category") or "AI & Agents"),
+                    note=str(body.get("note") or ""),
+                    add_to_queue=bool(body.get("add_to_queue", True)),
+                )
+                self._send_json(200, {"ok": True, "clipped": res["feedback"], "data": build_ui_data()})
+                return
+
+            if route == "/api/queue":
+                action = str(body.get("action") or "").strip().lower()
+                if action == "promote":
+                    digest_date = str(body.get("date") or "").strip() or None
+                    ranks_raw = body.get("ranks")
+                    ranks = [int(r) for r in ranks_raw] if isinstance(ranks_raw, list) else None
+                    added = queue_promote_digest(digest_date, ranks=ranks)
+                    self._send_json(200, {"ok": True, "added": len(added), "data": build_ui_data()})
+                    return
+                if action in ("done", "remove", "queued"):
+                    item_id = str(body.get("id") or "").strip()
+                    status = "removed" if action == "remove" else action
+                    takeaway = str(body.get("takeaway") or "")
+                    ev = queue_update_status(item_id, status, takeaway=takeaway)
+                    self._send_json(200, {"ok": True, "item": ev, "data": build_ui_data()})
+                    return
+                self._send_json(400, {"error": f"Unknown queue action '{action}'."})
+                return
+
+            self._send_json(404, {"error": "Not found"})
         except Exception as exc:
             self._send_json(400, {"error": str(exc)})
 
@@ -1701,7 +2327,42 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help='Non-interactive ratings, e.g. "1:+ great math,3:- fluff,2:skip".',
     )
+    p_rate.add_argument(
+        "--queue-liked",
+        action="store_true",
+        help="Also move all `+` rated items into the Evening Learning Session queue.",
+    )
     p_rate.set_defaults(func=cmd_rate)
+
+    p_clip = sub.add_parser("clip", help="Save an external useful link into taste memory and evening queue.")
+    p_clip.add_argument("--url", type=str, required=True, help="URL found outside seeded feeds.")
+    p_clip.add_argument("--title", type=str, default="", help="Optional title (auto-fetched if omitted).")
+    p_clip.add_argument("--author", type=str, default="", help="Optional author/creator name.")
+    p_clip.add_argument("--source", type=str, default="", help="Optional publication/site name.")
+    p_clip.add_argument("--category", type=str, default="AI & Agents", help="Category label.")
+    p_clip.add_argument("--note", type=str, default="", help="1-line note on why this link is useful.")
+    p_clip.add_argument("--no-queue", action="store_true", help="Log as taste signal without adding to evening queue.")
+    p_clip.set_defaults(func=cmd_clip)
+
+    p_queue = sub.add_parser("queue", help="Manage your Evening Learning Session reading queue.")
+    q_sub = p_queue.add_subparsers(dest="queue_action", required=True)
+
+    q_list = q_sub.add_parser("list", help="List items queued for tonight's learning session.")
+    q_list.set_defaults(func=cmd_queue)
+
+    q_prom = q_sub.add_parser("promote", help="Move `+` digest picks into the evening learning queue.")
+    q_prom.add_argument("--date", type=str, default=None, help="Digest date (default: latest).")
+    q_prom.add_argument("--ranks", type=str, default=None, help="Comma-separated ranks (default: all `+` items).")
+    q_prom.set_defaults(func=cmd_queue)
+
+    q_done = q_sub.add_parser("done", help="Mark a queued item as learned with an optional takeaway.")
+    q_done.add_argument("item_id", type=str, help="Queue item ID.")
+    q_done.add_argument("--takeaway", type=str, default="", help="Key takeaway (also trains taste memory).")
+    q_done.set_defaults(func=cmd_queue)
+
+    q_rm = q_sub.add_parser("remove", help="Remove an item from the evening learning queue.")
+    q_rm.add_argument("item_id", type=str, help="Queue item ID.")
+    q_rm.set_defaults(func=cmd_queue)
 
     p_cal = sub.add_parser("calibrate", help="Propose taste.md diff from recent feedback.jsonl.")
     p_cal.add_argument("--days", type=int, default=7, help="Lookback window in days (default: 7).")
@@ -1720,10 +2381,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_cal.set_defaults(func=cmd_calibrate)
 
-    p_ui = sub.add_parser("build-ui", help="Compile digests, feedback, and people into docs/data.json.")
+    p_ui = sub.add_parser("build-ui", help="Compile digests, feedback, queue, and people into docs/data.json.")
     p_ui.set_defaults(func=cmd_build_ui)
 
-    p_serve = sub.add_parser("serve", help="Serve the news-radar web UI locally with live rating saves.")
+    p_serve = sub.add_parser("serve", help="Serve the news-radar web UI locally with live saves.")
     p_serve.add_argument("--host", type=str, default="127.0.0.1", help="Bind host (default: 127.0.0.1).")
     p_serve.add_argument("--port", type=int, default=8765, help="Bind port (default: 8765).")
     p_serve.set_defaults(func=cmd_serve)

@@ -1,0 +1,74 @@
+name: Clip External Link
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "External URL to clip into taste memory"
+        required: true
+        type: string
+      title:
+        description: "Optional title (auto-fetched if blank)"
+        required: false
+        default: ""
+        type: string
+      author:
+        description: "Optional author/creator name"
+        required: false
+        default: ""
+        type: string
+      category:
+        description: "Category label"
+        required: false
+        default: "AI & Agents"
+        type: string
+      note:
+        description: "1-line note on why this link is useful"
+        required: false
+        default: ""
+        type: string
+      add_to_queue:
+        description: "Add to Evening Learning Session queue"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  clip:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Sync Python dependencies
+        run: uv sync --frozen --no-dev
+
+      - name: Clip link into taste memory and evening queue
+        run: |
+          ARGS=(clip --url "${{ inputs.url }}" --category "${{ inputs.category || 'AI & Agents' }}")
+          if [ -n "${{ inputs.title }}" ]; then ARGS+=(--title "${{ inputs.title }}"); fi
+          if [ -n "${{ inputs.author }}" ]; then ARGS+=(--author "${{ inputs.author }}"); fi
+          if [ -n "${{ inputs.note }}" ]; then ARGS+=(--note "${{ inputs.note }}"); fi
+          if [ "${{ inputs.add_to_queue }}" != "true" ]; then ARGS+=(--no-queue); fi
+          uv run --no-dev python run_digest.py "${ARGS[@]}"
+          uv run --no-dev python run_digest.py build-ui
+
+      - name: Commit clipped link and updated UI data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add feedback.jsonl seen.jsonl people.md reading_queue.jsonl learning_queue.md docs/data.json 2>/dev/null || true
+          if git diff --cached --quiet; then
+            echo "No clip changes to commit."
+            exit 0
+          fi
+          git commit -m "chore(clip): save external taste exemplar"
+          git push

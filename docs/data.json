@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-08T19:52:27Z",
+  "generated_at": "2026-12-08T20:01:09Z",
   "repo": "shi70/news-radar",
   "stats": {
     "total_digests": 1,
@@ -7,7 +7,10 @@
     "total_rated": 5,
     "up": 3,
     "down": 1,
-    "skip": 1
+    "skip": 1,
+    "manual_clips": 0,
+    "queue_active": 3,
+    "queue_completed": 0
   },
   "digests": [
     {
@@ -15,6 +18,7 @@
       "meta": "Generated: 2026-12-08 14:36 EST | Window: last 72h | Fetched: 66 | Unseen candidates: 66 | Scorer: gemini-4-neon (MEDIUM)",
       "items": [
         {
+          "id": "9d0b38f89731",
           "rank": 1,
           "title": "The bitter lesson for agent memory",
           "author": "tosh",
@@ -28,9 +32,11 @@
             "rating": "+",
             "note": "",
             "timestamp": "2026-12-08T19:47:33Z"
-          }
+          },
+          "queue_status": "queued"
         },
         {
+          "id": "ba048e5920dd",
           "rank": 2,
           "title": "RSI's human factors",
           "author": "Nathan Lambert",
@@ -44,9 +50,11 @@
             "rating": "+",
             "note": "",
             "timestamp": "2026-12-08T19:47:33Z"
-          }
+          },
+          "queue_status": "queued"
         },
         {
+          "id": "c4edf539eef4",
           "rank": 3,
           "title": "State of AI 2026 by OpenRouter",
           "author": "OpenRouter",
@@ -60,9 +68,11 @@
             "rating": "+",
             "note": "",
             "timestamp": "2026-12-08T19:47:33Z"
-          }
+          },
+          "queue_status": "queued"
         },
         {
+          "id": "15836b6a47a7",
           "rank": 4,
           "title": "Making open-source models reliable research assistants for mathematicians",
           "author": "iamjs",
@@ -76,9 +86,11 @@
             "rating": "skip",
             "note": "",
             "timestamp": "2026-12-08T19:47:33Z"
-          }
+          },
+          "queue_status": null
         },
         {
+          "id": "a4ff3333c146",
           "rank": 5,
           "title": "Exit Signs: A deep dive into the backhaul infrastructure of residential proxies",
           "author": "bathory",
@@ -92,11 +104,72 @@
             "rating": "-",
             "note": "",
             "timestamp": "2026-12-08T19:47:33Z"
-          }
+          },
+          "queue_status": null
         }
       ]
     }
   ],
+  "queue": {
+    "active": [
+      {
+        "id": "9d0b38f89731",
+        "title": "The bitter lesson for agent memory",
+        "url": "https://hatchery.build/blog/the-bitter-lesson-for-agent-memory",
+        "normalized_url": "https://hatchery.build/blog/the-bitter-lesson-for-agent-memory",
+        "author": "tosh",
+        "source": "Hacker News",
+        "category": "AI & Agents",
+        "origin": "digest",
+        "digest_date": "2026-12-08",
+        "note": "",
+        "why_it_passed": "Directly addresses agent memory architecture through a first-principles scaling lens, hitting the core of reliable agent workflows.",
+        "takeaway": "",
+        "status": "queued",
+        "queued_at": "2026-12-08T19:59:05Z",
+        "updated_at": "2026-12-08T19:59:05Z",
+        "completed_at": ""
+      },
+      {
+        "id": "ba048e5920dd",
+        "title": "RSI's human factors",
+        "url": "https://www.interconnects.ai/p/rsis-human-factors",
+        "normalized_url": "https://interconnects.ai/p/rsis-human-factors",
+        "author": "Nathan Lambert",
+        "source": "Interconnects",
+        "category": "AI & Agents",
+        "origin": "digest",
+        "digest_date": "2026-12-08",
+        "note": "",
+        "why_it_passed": "Offers a grounded analysis from a strong independent voice on how human and organizational bottlenecks shape recursive self-improvement and AI's real-world impact.",
+        "takeaway": "",
+        "status": "queued",
+        "queued_at": "2026-12-08T19:59:05Z",
+        "updated_at": "2026-12-08T19:59:05Z",
+        "completed_at": ""
+      },
+      {
+        "id": "c4edf539eef4",
+        "title": "State of AI 2026 by OpenRouter",
+        "url": "https://openrouter.ai/state-of-ai/2026",
+        "normalized_url": "https://openrouter.ai/state-of-ai/2026",
+        "author": "OpenRouter",
+        "source": "Hacker News",
+        "category": "AI Infra & Finance",
+        "origin": "digest",
+        "digest_date": "2026-12-08",
+        "note": "",
+        "why_it_passed": "Provides primary platform-level data from a major inference router to ground assessments of model adoption and AI infrastructure economics.",
+        "takeaway": "",
+        "status": "queued",
+        "queued_at": "2026-12-08T19:59:05Z",
+        "updated_at": "2026-12-08T19:59:05Z",
+        "completed_at": ""
+      }
+    ],
+    "completed": []
+  },
+  "clips": [],
   "people": {
     "recurring": [],
     "watchlist": [

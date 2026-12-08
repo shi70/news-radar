@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>News Radar — Daily Discovery Digest</title>
-  <meta name="description" content="Zero-database personal discovery radar for reading daily AI and finance picks, rating signal vs. noise, and tracking recurring authors." />
+  <title>News Radar — Daily Discovery &amp; Evening Learning</title>
+  <meta name="description" content="Zero-database personal discovery radar for reading daily AI and finance picks, clipping external links into your taste model, and curating your evening learning session." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;1,6..72,500&display=swap" rel="stylesheet" />
@@ -23,11 +23,19 @@
         </button>
       </div>
 
+      <button id="open-clip-btn" class="clip-cta-btn" type="button">
+        <span>+ Clip External Link</span>
+      </button>
+
       <nav class="nav-section" aria-label="Views">
         <span class="nav-label">Workspace</span>
         <button class="nav-btn active" data-view="digest" id="nav-digest" type="button">
           <span>Daily Digest</span>
           <span class="nav-count" id="count-digests">0</span>
+        </button>
+        <button class="nav-btn" data-view="evening" id="nav-evening" type="button">
+          <span>Evening Session</span>
+          <span class="nav-count" id="count-queue">0</span>
         </button>
         <button class="nav-btn" data-view="people" id="nav-people" type="button">
           <span>People</span>
@@ -60,13 +68,61 @@
     </main>
   </div>
 
+  <!-- Clip External Link Modal -->
+  <div class="modal-backdrop" id="clip-modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="clip-modal-title">
+      <h2 id="clip-modal-title">Clip Useful Link to Taste Model</h2>
+      <p class="field-hint">
+        Save any link you found outside HN/RSS (X, arXiv, blogs, YouTube, podcasts). It trains your recommendation taste memory, updates <code class="mono">people.md</code>, and can queue directly into tonight's Evening Learning Session.
+      </p>
+      <div class="field">
+        <label for="clip-url-input">URL *</label>
+        <input id="clip-url-input" class="note-input" type="url" placeholder="https://..." required />
+      </div>
+      <div class="field-grid">
+        <div class="field">
+          <label for="clip-title-input">Title (auto-fetched if blank)</label>
+          <input id="clip-title-input" class="note-input" type="text" placeholder="Optional title…" />
+        </div>
+        <div class="field">
+          <label for="clip-author-input">Author / Creator</label>
+          <input id="clip-author-input" class="note-input" type="text" placeholder="Optional author…" />
+        </div>
+      </div>
+      <div class="field-grid">
+        <div class="field">
+          <label for="clip-category-input">Category</label>
+          <select id="clip-category-input" class="note-input">
+            <option value="AI & Agents">AI &amp; Agents</option>
+            <option value="AI Infra & Finance">AI Infra &amp; Finance</option>
+            <option value="Wild Card">Wild Card</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="clip-note-input">Why is it useful?</label>
+          <input id="clip-note-input" class="note-input" type="text" placeholder="e.g. primary benchmark math, sharp mental model" />
+        </div>
+      </div>
+      <label class="checkbox-row">
+        <input id="clip-queue-checkbox" type="checkbox" checked />
+        <span>Also add to tonight's <strong>Evening Learning Session</strong></span>
+      </label>
+      <p class="field-hint toast-inline" id="clip-modal-status"></p>
+      <div class="btn-row">
+        <button id="submit-clip-btn" class="btn-primary" type="button">Save Link</button>
+        <button id="copy-clip-cli-btn" class="btn-secondary" type="button">Copy CLI</button>
+        <button id="close-clip-btn" class="btn-secondary" type="button">Cancel</button>
+      </div>
+    </div>
+  </div>
+
   <!-- GitHub Sync Settings Modal (used in static / GitHub Pages mode) -->
   <div class="modal-backdrop" id="settings-modal" hidden>
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="settings-title">
-      <h2 id="settings-title">GitHub Action Rating Sync</h2>
+      <h2 id="settings-title">GitHub Action Sync Settings</h2>
       <p class="field-hint">
-        When running locally via <code class="mono">run_digest.py serve</code>, ratings save directly to disk.
-        When opened statically (e.g. GitHub Pages), add a fine-grained PAT with <strong>Actions: Write</strong> on this repo to submit ratings directly from any browser. Stored only in your browser's <code class="mono">localStorage</code>.
+        When running locally via <code class="mono">run_digest.py serve</code>, ratings, clips, and evening queue actions save directly to disk.
+        When opened statically (e.g. GitHub Pages), add a fine-grained PAT with <strong>Actions: Write</strong> on this repo to commit directly from any browser. Stored only in your browser's <code class="mono">localStorage</code>.
       </p>
       <div class="field">
         <label for="gh-repo-input">Repository (owner/repo)</label>

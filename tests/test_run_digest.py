@@ -204,3 +204,60 @@ def test_build_ui_data_includes_digests_and_feedback() -> None:
     assert first["items"][0]["feedback"]["rating"] == "+"
 
 
+def test_clip_external_link_and_evening_queue_lifecycle(tmp_path: Path) -> None:
+    fb = tmp_path / "feedback.jsonl"
+    seen = tmp_path / "seen.jsonl"
+    people = tmp_path / "people.md"
+    queue = tmp_path / "reading_queue.jsonl"
+    queue_md = tmp_path / "learning_queue.md"
+
+    res = rd.clip_external_link(
+        url="https://blog.example.org/agent-scaling-laws?utm_source=x",
+        title="Agent Scaling Laws",
+        author="Ada Lovelace",
+        source="Example Blog",
+        category="AI & Agents",
+        note="Great empirical power-law curves",
+        add_to_queue=True,
+        fetch_meta=False,
+        feedback_path=fb,
+        seen_path=seen,
+        people_path=people,
+        queue_path=queue,
+        md_path=queue_md,
+    )
+    assert res["feedback"]["origin"] == "manual_clip"
+    assert res["queue_item"] is not None
+    item_id = res["queue_item"]["id"]
+
+    # Should be in active evening queue and taste memory
+    reduced = rd.reduce_reading_queue(queue)
+    assert len(reduced["active"]) == 1
+    assert reduced["active"][0]["id"] == item_id
+    assert "Agent Scaling Laws" in queue_md.read_text(encoding="utf-8")
+
+    # Marking done with a takeaway moves it to completed and logs evening_takeaway into taste memory
+    rd.queue_update_status(
+        item_id,
+        "done",
+        takeaway="Tool-call verification beats raw parameter scale",
+        queue_path=queue,
+        md_path=queue_md,
+        feedback_path=fb,
+    )
+    reduced2 = rd.reduce_reading_queue(queue)
+    assert len(reduced2["active"]) == 0
+    assert len(reduced2["completed"]) == 1
+
+    memory = rd.build_taste_memory(feedback_path=fb, queue_path=queue)
+    assert len(memory["manual_clips_high_signal"]) == 1
+    assert memory["manual_clips_high_signal"][0]["title"] == "Agent Scaling Laws"
+    assert len(memory["evening_learning_takeaways"]) == 1
+    assert "Tool-call verification" in memory["evening_learning_takeaways"][0]["takeaway"]
+
+    # Calibrate heuristic should suggest adding blog.example.org as a feed
+    cal = rd._calibrate_heuristic(rd.read_jsonl(fb), rd.TASTE_PATH.read_text(encoding="utf-8"))
+    assert any("blog.example.org" in s for s in cal["feed_suggestions"])
+
+
+

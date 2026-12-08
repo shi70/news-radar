@@ -1,4 +1,4 @@
-/* News Radar Web UI Controller */
+/* News Radar Web UI Controller — Daily Digest, Clip External Links, Evening Learning Session */
 
 const QUICK_TAGS = {
   "+": ["first-principles", "primary data", "follow author", "evergreen model"],
@@ -13,7 +13,9 @@ const appState = {
   selectedDate: null,
   categoryFilter: "ALL",
   focusedIndex: 0,
+  promoteLikedOnSave: true,
   drafts: {}, // { [date]: { [rank]: { rating, note } } }
+  takeaways: {}, // { [itemId]: string }
   toast: { text: "", error: false }
 };
 
@@ -115,7 +117,28 @@ function showToast(text, isError = false) {
     appState.toast = { text: "", error: false };
     const t = document.getElementById("toast-msg");
     if (t) t.textContent = "";
-  }, 4000);
+  }, 4500);
+}
+
+async function dispatchGitHubWorkflow(workflowFile, inputs) {
+  const { repo, token } = getGhSettings();
+  if (!token) throw new Error("No GitHub token configured in GitHub sync settings.");
+  const resp = await fetch(
+    `https://api.github.com/repos/${repo}/actions/workflows/${workflowFile}/dispatches`,
+    {
+      method: "POST",
+      headers: {
+        Accept: "application/vnd.github+json",
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ ref: "main", inputs })
+    }
+  );
+  if (!resp.ok) {
+    const txt = await resp.text();
+    throw new Error(`GitHub ${resp.status}: ${txt.slice(0, 140)}`);
+  }
 }
 
 function initTheme() {
@@ -140,6 +163,7 @@ function updateSidebar() {
 
   document.getElementById("repo-slug").textContent = data.repo || "shi70/news-radar";
   document.getElementById("count-digests").textContent = String(data.stats?.total_digests ?? 0);
+  document.getElementById("count-queue").textContent = String(data.queue?.active?.length ?? 0);
   const peopleCount = (data.people?.recurring?.length || 0) + (data.people?.watchlist?.length || 0);
   document.getElementById("count-people").textContent = String(peopleCount);
   document.getElementById("count-sources").textContent = String(data.sources?.length || 0);
@@ -208,6 +232,7 @@ function renderDigestView() {
       : digest.items.filter(i => i.category === appState.categoryFilter);
 
   const ratedPayload = buildRatingsPayload(digest);
+  const likedCount = ratedPayload.filter(r => r.rating === "+").length;
   const ratingString = formatRatingsString(ratedPayload);
   const gh = getGhSettings();
 
@@ -239,6 +264,13 @@ function renderDigestView() {
         : "";
       const savedText = item.feedback ? `saved: ${item.feedback.rating}` : "";
 
+      let queueBtnHtml = `<button type="button" class="queue-pill-btn" data-action="queue-item" data-rank="${item.rank}">→ Evening</button>`;
+      if (item.queue_status === "queued") {
+        queueBtnHtml = `<button type="button" class="queue-pill-btn queued" data-action="open-evening">In Evening ✓</button>`;
+      } else if (item.queue_status === "done") {
+        queueBtnHtml = `<button type="button" class="queue-pill-btn done" data-action="open-evening">Learned ✓</button>`;
+      }
+
       return `
         <article class="entry-card ${idx === appState.focusedIndex ? "focused" : ""}" data-rank="${item.rank}">
           <div class="entry-top">
@@ -247,7 +279,10 @@ function renderDigestView() {
               <span class="cat-tag ${item.is_wildcard ? "wildcard" : ""}">${esc(item.category)}</span>
               ${savedText ? `<span class="saved-badge ${savedClass}">${esc(savedText)}</span>` : ""}
             </div>
-            <span class="score-pill">${item.score}/10</span>
+            <div class="entry-right-meta">
+              ${queueBtnHtml}
+              <span class="score-pill">${item.score}/10</span>
+            </div>
           </div>
 
           <h2 class="entry-title">
@@ -325,17 +360,22 @@ function renderDigestView() {
     <section class="submit-panel" aria-label="Submit feedback">
       <div class="submit-top">
         <div>
-          <h2 class="submit-title">Feedback Payload</h2>
+          <h2 class="submit-title">Finish Digest &amp; Queue Evening Learning</h2>
           <p class="submit-sub">
             ${appState.localApi
-              ? "Connected to local server — saving appends to feedback.jsonl, updates people.md, and refreshes docs/data.json."
+              ? "Ratings train future Gemini recommendations directly via Learned Taste Memory."
               : gh.token
-              ? "GitHub PAT configured — clicking commit dispatches rate-digest.yml directly on main."
+              ? "GitHub PAT configured — clicking commit updates feedback.jsonl, people.md, and your evening queue."
               : "Copy for Antigravity chat / CLI, or link a GitHub token in the sidebar for 1-click commits."}
           </p>
         </div>
         <span id="toast-msg" class="${appState.toast.error ? "toast error" : "toast"}">${esc(appState.toast.text)}</span>
       </div>
+
+      <label class="checkbox-row">
+        <input id="promote-liked-checkbox" type="checkbox" ${appState.promoteLikedOnSave ? "checked" : ""} />
+        <span>Also move all <strong>+ Signal</strong> picks (${likedCount}) into tonight's <strong>Evening Learning Session</strong></span>
+      </label>
 
       <div class="payload-box" id="payload-preview">
         ${ratingString ? esc(ratingString) : "Select +, −, or Skip on any item above to prepare feedback."}
@@ -343,8 +383,9 @@ function renderDigestView() {
 
       <div class="btn-row">
         ${primaryActionHtml}
+        <button id="promote-now-btn" class="btn-secondary" type="button" ${likedCount ? "" : "disabled"}>Send ${likedCount} `+` to Evening Session</button>
         ${appState.localApi || gh.token ? `<button id="copy-chat-btn" class="btn-secondary" type="button" ${ratedPayload.length ? "" : "disabled"}>Copy for Chat</button>` : ""}
-        <button id="copy-cli-btn" class="btn-secondary" type="button" ${ratedPayload.length ? "" : "disabled"}>Copy CLI Command</button>
+        <button id="copy-cli-btn" class="btn-secondary" type="button" ${ratedPayload.length ? "" : "disabled"}>Copy CLI</button>
         <button id="reset-draft-btn" class="btn-secondary" type="button">Reset Draft</button>
       </div>
     </section>
@@ -366,6 +407,24 @@ function bindDigestEvents(digest) {
       appState.categoryFilter = btn.dataset.cat;
       appState.focusedIndex = 0;
       renderDigestView();
+    });
+  });
+
+  document.getElementById("promote-liked-checkbox")?.addEventListener("change", e => {
+    appState.promoteLikedOnSave = e.target.checked;
+  });
+
+  document.querySelectorAll('[data-action="open-evening"]').forEach(btn => {
+    btn.addEventListener("click", () => {
+      appState.view = "evening";
+      render();
+    });
+  });
+
+  document.querySelectorAll('[data-action="queue-item"]').forEach(btn => {
+    btn.addEventListener("click", async () => {
+      const rank = Number(btn.dataset.rank);
+      await promoteRanksToEvening(digest.date, [rank]);
     });
   });
 
@@ -410,6 +469,14 @@ function bindDigestEvents(digest) {
     });
   });
 
+  document.getElementById("promote-now-btn")?.addEventListener("click", async () => {
+    const likedRanks = buildRatingsPayload(digest)
+      .filter(r => r.rating === "+")
+      .map(r => r.rank);
+    if (!likedRanks.length) return;
+    await promoteRanksToEvening(digest.date, likedRanks);
+  });
+
   const localBtn = document.getElementById("submit-local-btn");
   if (localBtn) {
     localBtn.addEventListener("click", async () => {
@@ -421,14 +488,21 @@ function bindDigestEvents(digest) {
         const resp = await fetch("/api/rate", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ date: digest.date, ratings: payload })
+          body: JSON.stringify({
+            date: digest.date,
+            ratings: payload,
+            promote_liked: appState.promoteLikedOnSave
+          })
         });
         const body = await resp.json();
         if (!resp.ok) throw new Error(body.error || `HTTP ${resp.status}`);
         appState.data = body.data;
         localStorage.removeItem(draftKey(digest.date));
         delete appState.drafts[digest.date];
-        showToast(`Saved ${body.saved} rating(s) to feedback.jsonl & people.md`);
+        const msg = appState.promoteLikedOnSave
+          ? `Saved ${body.saved} rating(s) & moved + picks to Evening Session`
+          : `Saved ${body.saved} rating(s) to feedback.jsonl & people.md`;
+        showToast(msg);
         render();
       } catch (err) {
         showToast(`Save failed: ${err.message}`, true);
@@ -444,29 +518,14 @@ function bindDigestEvents(digest) {
       const payload = buildRatingsPayload(digest);
       const ratingStr = formatRatingsString(payload);
       if (!ratingStr) return;
-      const { repo, token } = getGhSettings();
       ghBtn.disabled = true;
       ghBtn.textContent = "Dispatching…";
       try {
-        const resp = await fetch(
-          `https://api.github.com/repos/${repo}/actions/workflows/rate-digest.yml/dispatches`,
-          {
-            method: "POST",
-            headers: {
-              "Accept": "application/vnd.github+json",
-              "Authorization": `Bearer ${token}`,
-              "Content-Type": "application/json"
-            },
-            body: JSON.stringify({
-              ref: "main",
-              inputs: { date: digest.date, ratings: ratingStr }
-            })
-          }
-        );
-        if (!resp.ok) {
-          const txt = await resp.text();
-          throw new Error(`GitHub ${resp.status}: ${txt.slice(0, 140)}`);
-        }
+        await dispatchGitHubWorkflow("rate-digest.yml", {
+          date: digest.date,
+          ratings: ratingStr,
+          queue_liked: appState.promoteLikedOnSave ? "true" : "false"
+        });
         showToast("Triggered rate-digest.yml — repo will update in ~15s");
       } catch (err) {
         showToast(err.message, true);
@@ -480,7 +539,8 @@ function bindDigestEvents(digest) {
   const copyChat = async () => {
     const str = formatRatingsString(buildRatingsPayload(digest));
     if (!str) return;
-    await copyToClipboard(`Rate ${digest.date} digest: ${str}`, "Copied ratings for chat");
+    const suffix = appState.promoteLikedOnSave ? " and move + items to evening session" : "";
+    await copyToClipboard(`Rate ${digest.date} digest${suffix}: ${str}`, "Copied ratings for chat");
   };
 
   document.getElementById("copy-chat-btn")?.addEventListener("click", copyChat);
@@ -490,8 +550,9 @@ function bindDigestEvents(digest) {
     const str = formatRatingsString(buildRatingsPayload(digest));
     if (!str) return;
     const escaped = str.replace(/"/g, '\\"');
+    const flag = appState.promoteLikedOnSave ? " --queue-liked" : "";
     await copyToClipboard(
-      `uv run python run_digest.py rate --date ${digest.date} --ratings "${escaped}"`,
+      `uv run python run_digest.py rate --date ${digest.date} --ratings "${escaped}"${flag}`,
       "Copied CLI command"
     );
   });
@@ -501,6 +562,218 @@ function bindDigestEvents(digest) {
     delete appState.drafts[digest.date];
     showToast("Draft reset to saved state");
     renderDigestView();
+  });
+}
+
+async function promoteRanksToEvening(date, ranks) {
+  const gh = getGhSettings();
+  if (appState.localApi) {
+    try {
+      const resp = await fetch("/api/queue", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "promote", date, ranks })
+      });
+      const body = await resp.json();
+      if (!resp.ok) throw new Error(body.error || `HTTP ${resp.status}`);
+      appState.data = body.data;
+      showToast(
+        body.added > 0
+          ? `Added ${body.added} item(s) to tonight's Evening Session`
+          : "Already in Evening Session"
+      );
+      render();
+    } catch (err) {
+      showToast(`Queue failed: ${err.message}`, true);
+    }
+    return;
+  }
+
+  if (gh.token) {
+    try {
+      await dispatchGitHubWorkflow("queue-action.yml", {
+        action: "promote",
+        date,
+        ranks: ranks.join(",")
+      });
+      showToast("Dispatched queue-action.yml — Evening Session updating");
+    } catch (err) {
+      showToast(err.message, true);
+    }
+    return;
+  }
+
+  await copyToClipboard(
+    `uv run python run_digest.py queue promote --date ${date} --ranks ${ranks.join(",")}`,
+    "Copied queue promote CLI command"
+  );
+}
+
+function renderEveningView() {
+  const main = document.getElementById("main-content");
+  const active = appState.data?.queue?.active || [];
+  const completed = appState.data?.queue?.completed || [];
+
+  const activeHtml = active.length
+    ? active
+        .map((item, idx) => {
+          const host = getHost(item.url);
+          const originBadge =
+            item.origin === "manual_clip"
+              ? "Clipped Link"
+              : item.digest_date
+              ? `Digest · ${item.digest_date}`
+              : "Digest";
+          const noteText = item.note || item.why_it_passed || "";
+          const takeawayVal = appState.takeaways[item.id] ?? item.takeaway ?? "";
+
+          return `
+            <article class="entry-card" data-queue-id="${esc(item.id)}">
+              <div class="entry-top">
+                <div class="entry-badges">
+                  <span class="rank-num">${idx + 1}</span>
+                  <span class="cat-tag ${item.category === "Wild Card" ? "wildcard" : ""}">${esc(item.category)}</span>
+                  <span class="saved-badge plus">${esc(originBadge)}</span>
+                </div>
+                <span class="mono" style="font-size:0.74rem;color:var(--text-muted);">${esc(item.id)}</span>
+              </div>
+
+              <h2 class="entry-title">
+                <a href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">
+                  ${esc(item.title)} ↗
+                </a>
+              </h2>
+
+              <div class="entry-byline">
+                <span class="entry-author">${esc(item.author)}</span>
+                <span>·</span>
+                <span>${esc(item.source)}</span>
+                <span>·</span>
+                <span class="entry-domain">${esc(host)}</span>
+              </div>
+
+              ${noteText ? `<p class="entry-why">${esc(noteText)}</p>` : ""}
+
+              <div class="rating-bar">
+                <div class="rating-row">
+                  <input
+                    type="text"
+                    class="note-input"
+                    data-takeaway-id="${esc(item.id)}"
+                    value="${esc(takeawayVal)}"
+                    placeholder="Key takeaway (feeds back into taste memory)…"
+                    aria-label="Key takeaway for ${esc(item.title)}"
+                  />
+                  <div class="rating-group">
+                    <button type="button" class="btn-primary" data-q-action="done" data-id="${esc(item.id)}">Mark Learned ✓</button>
+                    <button type="button" class="btn-secondary" data-q-action="remove" data-id="${esc(item.id)}">Remove</button>
+                  </div>
+                </div>
+              </div>
+            </article>
+          `;
+        })
+        .join("")
+    : `
+      <div class="empty-state">
+        Tonight's learning queue is empty. Mark picks <strong>+ Signal</strong> on your Daily Digest and send them here, or click <strong>+ Clip External Link</strong> to add something from outside your feeds.
+      </div>
+    `;
+
+  const completedHtml = completed.length
+    ? `<div class="digest-list">${completed
+        .map(item => {
+          const doneDay = (item.completed_at || item.updated_at || "").slice(0, 10);
+          return `
+            <div class="completed-item">
+              <div class="completed-top">
+                <a class="completed-title" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">${esc(item.title)} ↗</a>
+                <span class="mono" style="font-size:0.74rem;color:var(--text-muted);">${esc(doneDay)} · ${esc(item.author)}</span>
+              </div>
+              ${item.takeaway ? `<p class="completed-takeaway">${esc(item.takeaway)}</p>` : ""}
+            </div>
+          `;
+        })
+        .join("")}</div>`
+    : `<div class="empty-state">No completed sessions yet.</div>`;
+
+  main.innerHTML = `
+    <header class="page-header">
+      <div>
+        <div class="kicker">Deep Reading Queue</div>
+        <h1>Evening Learning Session</h1>
+        <p class="header-meta">${active.length} queued for tonight · ${completed.length} learned · Takeaways automatically train future recommendations.</p>
+      </div>
+      <div class="header-actions">
+        <span id="toast-msg" class="${appState.toast.error ? "toast error" : "toast"}">${esc(appState.toast.text)}</span>
+      </div>
+    </header>
+
+    <section class="section-block">
+      <h2 class="section-heading">Tonight's Queue (${active.length})</h2>
+      <div class="digest-list">${activeHtml}</div>
+    </section>
+
+    <section class="section-block">
+      <h2 class="section-heading">Completed Archive (${completed.length})</h2>
+      ${completedHtml}
+    </section>
+  `;
+
+  document.querySelectorAll("[data-takeaway-id]").forEach(input => {
+    input.addEventListener("input", () => {
+      appState.takeaways[input.dataset.takeawayId] = input.value;
+    });
+  });
+
+  document.querySelectorAll("[data-q-action]").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      const action = btn.dataset.qAction;
+      const id = btn.dataset.id;
+      const takeaway = (appState.takeaways[id] || "").trim();
+      const gh = getGhSettings();
+
+      if (appState.localApi) {
+        btn.disabled = true;
+        try {
+          const resp = await fetch("/api/queue", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action, id, takeaway })
+          });
+          const body = await resp.json();
+          if (!resp.ok) throw new Error(body.error || `HTTP ${resp.status}`);
+          appState.data = body.data;
+          delete appState.takeaways[id];
+          showToast(action === "done" ? "Marked learned & updated taste memory" : "Removed from queue");
+          render();
+        } catch (err) {
+          showToast(err.message, true);
+          btn.disabled = false;
+        }
+        return;
+      }
+
+      if (gh.token) {
+        try {
+          await dispatchGitHubWorkflow("queue-action.yml", {
+            action,
+            item_id: id,
+            takeaway
+          });
+          showToast(`Dispatched ${action} via GitHub Action`);
+        } catch (err) {
+          showToast(err.message, true);
+        }
+        return;
+      }
+
+      const cmd =
+        action === "done"
+          ? `uv run python run_digest.py queue done ${id}${takeaway ? ` --takeaway "${takeaway.replace(/"/g, '\\"')}"` : ""}`
+          : `uv run python run_digest.py queue remove ${id}`;
+      await copyToClipboard(cmd, "Copied queue CLI command");
+    });
   });
 }
 
@@ -527,7 +800,7 @@ function renderPeopleView() {
 
   const renderTable = (rows, showDown) => {
     if (!rows.length) {
-      return `<div class="empty-state">No voices in this tier yet. Keep rating digests with <strong>+ Signal</strong> to promote authors automatically.</div>`;
+      return `<div class="empty-state">No voices in this tier yet. Upvote digest picks or clip external links to promote authors automatically.</div>`;
     }
     return `
       <div class="data-table-wrap">
@@ -564,7 +837,7 @@ function renderPeopleView() {
       <div>
         <div class="kicker">Signal Directory</div>
         <h1>People Worth Following</h1>
-        <p class="header-meta">${stats.up || 0} upvotes · ${stats.down || 0} downvotes · ${stats.skip || 0} skips across ${stats.total_digests || 0} digest(s)</p>
+        <p class="header-meta">${stats.up || 0} digest upvotes · ${stats.manual_clips || 0} clipped links · ${stats.down || 0} downvotes across ${stats.total_digests || 0} digest(s)</p>
       </div>
     </header>
 
@@ -583,19 +856,52 @@ function renderPeopleView() {
 function renderRubricView() {
   const main = document.getElementById("main-content");
   const sources = appState.data?.sources || [];
+  const clips = appState.data?.clips || [];
   const tasteMd = appState.data?.taste_md || "";
+
+  const clipsHtml = clips.length
+    ? `
+      <div class="data-table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Title</th>
+              <th>Author / Source</th>
+              <th>Category</th>
+              <th>Note</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${clips.map(c => `
+              <tr>
+                <td><a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer"><strong>${esc(c.title)}</strong> ↗</a></td>
+                <td>${esc(c.author)} · ${esc(c.source)}</td>
+                <td class="mono">${esc(c.category)}</td>
+                <td>${esc(c.note || "—")}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>
+    `
+    : `<div class="empty-state">No external links clipped yet. Click <strong>+ Clip External Link</strong> in the sidebar to feed links from anywhere into your recommendation model.</div>`;
 
   main.innerHTML = `
     <header class="page-header">
       <div>
-        <div class="kicker">Configuration</div>
-        <h1>Taste Rubric &amp; Seeded Feeds</h1>
-        <p class="header-meta">Plain-file source of truth in <code class="mono">taste.md</code> and <code class="mono">feeds.yaml</code>.</p>
+        <div class="kicker">Recommendation Model</div>
+        <h1>Taste Rubric, Clips &amp; Feeds</h1>
+        <p class="header-meta">Manual clips, ratings, and evening takeaways feed directly into <code class="mono">gemini-4-neon</code> reranking and weekly <code class="mono">calibrate</code> diffs.</p>
       </div>
     </header>
 
     <section class="section-block">
-      <h2 class="section-heading">Active Sources (${sources.length})</h2>
+      <h2 class="section-heading">Externally Clipped Taste Exemplars (${clips.length})</h2>
+      ${clipsHtml}
+    </section>
+
+    <section class="section-block">
+      <h2 class="section-heading">Active Seeded Feeds (${sources.length})</h2>
       <div class="data-table-wrap">
         <table class="data-table">
           <thead>
@@ -629,7 +935,8 @@ function renderRubricView() {
 
 function render() {
   updateSidebar();
-  if (appState.view === "people") renderPeopleView();
+  if (appState.view === "evening") renderEveningView();
+  else if (appState.view === "people") renderPeopleView();
   else if (appState.view === "rubric") renderRubricView();
   else renderDigestView();
 }
@@ -644,6 +951,133 @@ function bindGlobalEvents() {
     });
   });
 
+  // Clip External Link Modal
+  const clipModal = document.getElementById("clip-modal");
+  const clipUrl = document.getElementById("clip-url-input");
+  const clipTitle = document.getElementById("clip-title-input");
+  const clipAuthor = document.getElementById("clip-author-input");
+  const clipCategory = document.getElementById("clip-category-input");
+  const clipNote = document.getElementById("clip-note-input");
+  const clipQueue = document.getElementById("clip-queue-checkbox");
+  const clipStatus = document.getElementById("clip-modal-status");
+  const submitClipBtn = document.getElementById("submit-clip-btn");
+
+  const setClipStatus = (msg, isError = false) => {
+    clipStatus.textContent = msg;
+    clipStatus.className = isError ? "field-hint toast-inline error" : "field-hint toast-inline";
+  };
+
+  document.getElementById("open-clip-btn").addEventListener("click", () => {
+    setClipStatus("");
+    clipModal.hidden = false;
+    clipUrl.focus();
+  });
+
+  document.getElementById("close-clip-btn").addEventListener("click", () => {
+    clipModal.hidden = true;
+  });
+
+  clipModal.addEventListener("click", e => {
+    if (e.target === clipModal) clipModal.hidden = true;
+  });
+
+  const buildClipCli = () => {
+    const u = clipUrl.value.trim();
+    const parts = [`uv run python run_digest.py clip --url "${u.replace(/"/g, '\\"')}"`];
+    if (clipTitle.value.trim()) parts.push(`--title "${clipTitle.value.trim().replace(/"/g, '\\"')}"`);
+    if (clipAuthor.value.trim()) parts.push(`--author "${clipAuthor.value.trim().replace(/"/g, '\\"')}"`);
+    if (clipCategory.value) parts.push(`--category "${clipCategory.value}"`);
+    if (clipNote.value.trim()) parts.push(`--note "${clipNote.value.trim().replace(/"/g, '\\"')}"`);
+    if (!clipQueue.checked) parts.push("--no-queue");
+    return parts.join(" ");
+  };
+
+  document.getElementById("copy-clip-cli-btn").addEventListener("click", async () => {
+    if (!clipUrl.value.trim()) {
+      setClipStatus("Enter a URL first.", true);
+      return;
+    }
+    await copyToClipboard(buildClipCli(), "Copied clip CLI command");
+    setClipStatus("Copied CLI command to clipboard.");
+  });
+
+  submitClipBtn.addEventListener("click", async () => {
+    const url = clipUrl.value.trim();
+    if (!url || !/^https?:\/\//i.test(url)) {
+      setClipStatus("Please enter a valid http(s):// URL.", true);
+      return;
+    }
+    const payload = {
+      url,
+      title: clipTitle.value.trim(),
+      author: clipAuthor.value.trim(),
+      category: clipCategory.value,
+      note: clipNote.value.trim(),
+      add_to_queue: clipQueue.checked
+    };
+    const gh = getGhSettings();
+
+    if (appState.localApi) {
+      submitClipBtn.disabled = true;
+      submitClipBtn.textContent = "Saving…";
+      setClipStatus("Fetching metadata and saving…");
+      try {
+        const resp = await fetch("/api/clip", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const body = await resp.json();
+        if (!resp.ok) throw new Error(body.error || `HTTP ${resp.status}`);
+        appState.data = body.data;
+        clipUrl.value = "";
+        clipTitle.value = "";
+        clipAuthor.value = "";
+        clipNote.value = "";
+        clipModal.hidden = true;
+        if (payload.add_to_queue) appState.view = "evening";
+        showToast(`Clipped "${body.clipped.title}" into taste model`);
+        render();
+      } catch (err) {
+        setClipStatus(err.message, true);
+      } finally {
+        submitClipBtn.disabled = false;
+        submitClipBtn.textContent = "Save Link";
+      }
+      return;
+    }
+
+    if (gh.token) {
+      submitClipBtn.disabled = true;
+      submitClipBtn.textContent = "Dispatching…";
+      try {
+        await dispatchGitHubWorkflow("clip-link.yml", {
+          url: payload.url,
+          title: payload.title,
+          author: payload.author,
+          category: payload.category,
+          note: payload.note,
+          add_to_queue: payload.add_to_queue ? "true" : "false"
+        });
+        clipModal.hidden = true;
+        showToast("Dispatched clip-link.yml — repo will update in ~15s");
+      } catch (err) {
+        setClipStatus(err.message, true);
+      } finally {
+        submitClipBtn.disabled = false;
+        submitClipBtn.textContent = "Save Link";
+      }
+      return;
+    }
+
+    await copyToClipboard(
+      `Clip this link to my taste model${payload.add_to_queue ? " and evening session" : ""}: ${payload.url}${payload.note ? ` (${payload.note})` : ""}`,
+      "Copied clip request for chat"
+    );
+    setClipStatus("Copied for Antigravity chat! (Or configure GitHub sync in sidebar for 1-click saves.)");
+  });
+
+  // Settings Modal
   const modal = document.getElementById("settings-modal");
   const repoInput = document.getElementById("gh-repo-input");
   const tokenInput = document.getElementById("gh-token-input");
@@ -681,10 +1115,16 @@ function bindGlobalEvents() {
     render();
   });
 
-  // Keyboard shortcuts for fast triage
+  // Keyboard shortcuts for modals & fast digest triage
   document.addEventListener("keydown", e => {
+    if (e.key === "Escape") {
+      if (!clipModal.hidden) clipModal.hidden = true;
+      if (!modal.hidden) modal.hidden = true;
+      return;
+    }
     if (appState.view !== "digest") return;
-    if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
+    if (!clipModal.hidden || !modal.hidden) return;
+    if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.tagName === "SELECT")) return;
     const digest = currentDigest();
     if (!digest) return;
     const visible =
