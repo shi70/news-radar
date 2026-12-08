@@ -856,6 +856,7 @@ function renderPeopleView() {
 function renderRubricView() {
   const main = document.getElementById("main-content");
   const sources = appState.data?.sources || [];
+  const prunedSources = appState.data?.pruned_sources || [];
   const clips = appState.data?.clips || [];
   const tasteMd = appState.data?.taste_md || "";
 
@@ -886,12 +887,40 @@ function renderRubricView() {
     `
     : `<div class="empty-state">No external links clipped yet. Click <strong>+ Clip External Link</strong> in the sidebar to feed links from anywhere into your recommendation model.</div>`;
 
+  const prunedHtml = prunedSources.length
+    ? `
+      <section class="section-block">
+        <h2 class="section-heading">Auto-Pruned Sources (${prunedSources.length})</h2>
+        <div class="data-table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Source</th>
+                <th>Pruned Date</th>
+                <th>Reason</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${prunedSources.map(p => `
+                <tr>
+                  <td><strong>${esc(p.name)}</strong></td>
+                  <td class="mono">${esc((p.pruned_at || "").slice(0, 10) || "—")}</td>
+                  <td>${esc(p.pruned_reason || "Consistently rated noise/skip")}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    `
+    : "";
+
   main.innerHTML = `
     <header class="page-header">
       <div>
         <div class="kicker">Recommendation Model</div>
         <h1>Taste Rubric, Clips &amp; Feeds</h1>
-        <p class="header-meta">Manual clips, ratings, and evening takeaways feed directly into <code class="mono">gemini-4-neon</code> reranking and weekly <code class="mono">calibrate</code> diffs.</p>
+        <p class="header-meta">Sources with 5+ rated items and ≤15% signal (0 recent +) are automatically moved to <code class="mono">pruned_sources</code> in <code class="mono">feeds.yaml</code>.</p>
       </div>
     </header>
 
@@ -908,8 +937,8 @@ function renderRubricView() {
             <tr>
               <th>Source</th>
               <th>Type</th>
-              <th>Default Author</th>
-              <th>Focus Hint</th>
+              <th>Focus</th>
+              <th>Feedback Health</th>
             </tr>
           </thead>
           <tbody>
@@ -917,21 +946,27 @@ function renderRubricView() {
               const typeLabel =
                 s.type === "hackernews"
                   ? `hackernews (>${s.min_score || 100})`
+                  : s.type === "lobsters"
+                  ? `lobsters (≥${s.min_score || 15})`
+                  : s.type === "hf_papers"
+                  ? `hf_papers (≥${s.min_upvotes || 15})`
                   : s.type === "x"
                   ? `x API v2 (≥${s.min_likes || 0} likes)`
                   : s.type || "rss";
-              const detail =
-                s.default_author ||
-                (Array.isArray(s.handles) ? `${s.handles.length} handles` : s.list_id ? `list:${s.list_id}` : s.query ? "topic search" : "—");
               const linkCell = s.url
                 ? `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer"><strong>${esc(s.name)}</strong> ↗</a>`
                 : `<strong>${esc(s.name)}</strong>`;
+              const h = s.health || { up: 0, down: 0, skip: 0, total: 0, status: "new" };
+              const healthText =
+                h.total === 0
+                  ? `<span class="saved-badge">new</span>`
+                  : `<span class="saved-badge ${h.status === "watch" ? "minus" : "plus"}">${h.up}+ / ${h.down}− / ${h.skip}s${h.status === "watch" ? " · watch" : ""}</span>`;
               return `
                 <tr>
                   <td>${linkCell}</td>
                   <td class="mono">${esc(typeLabel)}</td>
-                  <td>${esc(detail)}</td>
                   <td>${esc(s.category_hint || "Mixed")}</td>
+                  <td>${healthText}</td>
                 </tr>
               `;
             }).join("")}
@@ -939,6 +974,8 @@ function renderRubricView() {
         </table>
       </div>
     </section>
+
+    ${prunedHtml}
 
     <section class="section-block">
       <h2 class="section-heading">taste.md</h2>

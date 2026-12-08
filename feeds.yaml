@@ -1,14 +1,71 @@
-# Seeded long-form sources for news-radar (articles, research essays, podcasts, YouTube deep dives, and HN).
-# Zero API keys required; all feeds verified HTTP 200.
+# Seeded long-form & aggregator sources for news-radar (zero extra API keys; all verified HTTP 200).
+# Sources with >= 5 rated items, >= 85% noise/skip, and 0 recent '+' are auto-moved to `pruned_sources`.
 
 sources:
-  # --- Hacker News (score > 100) ---
+  # --- Curated Aggregators & Research Hubs ---
   - name: Hacker News
     type: hackernews
     url: https://hacker-news.firebaseio.com/v0/topstories.json
     min_score: 100
     max_scan: 120
     category_hint: Mixed
+
+  - name: Lobsters
+    type: lobsters
+    url: https://lobste.rs/hottest.json
+    min_score: 15
+    max_items: 20
+    category_hint: Mixed
+
+  - name: Hugging Face Daily Papers
+    type: hf_papers
+    url: https://huggingface.co/api/daily_papers
+    min_upvotes: 15
+    max_items: 20
+    category_hint: AI & Agents
+
+  - name: LessWrong Curated
+    type: rss
+    url: https://www.lesswrong.com/feed.xml?view=curated-rss
+    default_author: LessWrong
+    category_hint: AI & Agents
+
+  - name: Abnormal Returns
+    type: rss
+    url: https://abnormalreturns.com/feed/
+    default_author: Tadas Viskanta
+    category_hint: AI Infra & Finance
+
+  - name: Marginal Revolution
+    type: rss
+    url: https://marginalrevolution.com/feed
+    default_author: Tyler Cowen & Alex Tabarrok
+    category_hint: Mixed
+
+  - name: Kagi Small Web
+    type: rss
+    url: https://kagi.com/api/v1/smallweb/feed/
+    default_author: Small Web
+    max_items: 15
+    category_hint: Wild Card
+
+  - name: Works in Progress
+    type: rss
+    url: https://worksinprogress.substack.com/feed
+    default_author: Works in Progress
+    category_hint: Wild Card
+
+  - name: Quanta Magazine
+    type: rss
+    url: https://www.quantamagazine.org/feed/
+    default_author: Quanta Magazine
+    category_hint: Wild Card
+
+  - name: Astral Codex Ten
+    type: rss
+    url: https://www.astralcodexten.com/feed
+    default_author: Scott Alexander
+    category_hint: Wild Card
 
   # --- Frontier AI, Agents & Evals (Long-Form Blogs, Essays & Podcasts) ---
   - name: Interconnects
@@ -174,3 +231,5 @@ sources:
     url: https://www.youtube.com/feeds/videos.xml?channel_id=UCASM0cgfkJxQ1ICmRilfHLw
     default_author: Patrick Boyle
     category_hint: AI Infra & Finance
+
+pruned_sources: []

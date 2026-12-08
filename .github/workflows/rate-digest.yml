@@ -48,11 +48,11 @@ jobs:
           uv run --no-dev python run_digest.py "${ARGS[@]}"
           uv run --no-dev python run_digest.py build-ui
 
-      - name: Commit updated feedback, people, queue, and UI data
+      - name: Commit updated feedback, people, queue, feeds, and UI data
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add feedback.jsonl people.md reading_queue.jsonl learning_queue.md docs/data.json 2>/dev/null || true
+          git add feedback.jsonl people.md reading_queue.jsonl learning_queue.md feeds.yaml docs/data.json 2>/dev/null || true
           if git diff --cached --quiet; then
             echo "No feedback changes to commit."
             exit 0

@@ -307,4 +307,38 @@ def test_clip_external_link_and_evening_queue_lifecycle(tmp_path: Path) -> None:
     assert any("blog.example.org" in s for s in cal["feed_suggestions"])
 
 
+def test_prune_low_signal_sources_removes_consistently_noisy_feed(tmp_path: Path) -> None:
+    feeds = tmp_path / "feeds.yaml"
+    fb = tmp_path / "feedback.jsonl"
+    feeds.write_text(
+        "sources:\n"
+        "  - name: Noisy Source\n"
+        "    type: rss\n"
+        "    url: https://noisy.example/feed\n"
+        "  - name: Good Source\n"
+        "    type: rss\n"
+        "    url: https://good.example/feed\n"
+        "pruned_sources: []\n",
+        encoding="utf-8",
+    )
+    rows = [
+        {"timestamp": f"2026-12-0{i}T12:00:00Z", "digest_date": f"2026-12-0{i}", "rank": 1, "rating": "-" if i % 2 else "skip", "origin": "digest", "source": "Noisy Source"}
+        for i in range(1, 6)
+    ] + [
+        {"timestamp": "2026-12-01T12:00:00Z", "digest_date": "2026-12-01", "rank": 2, "rating": "+", "origin": "digest", "source": "Good Source"},
+        {"timestamp": "2026-12-02T12:00:00Z", "digest_date": "2026-12-02", "rank": 2, "rating": "-", "origin": "digest", "source": "Good Source"},
+    ]
+    rd.append_jsonl(fb, rows)
+
+    pruned = rd.prune_low_signal_sources(feeds_path=feeds, feedback_path=fb)
+    assert [p["name"] for p in pruned] == ["Noisy Source"]
+
+    import yaml
+    doc = yaml.safe_load(feeds.read_text(encoding="utf-8"))
+    assert [s["name"] for s in doc["sources"]] == ["Good Source"]
+    assert [p["name"] for p in doc["pruned_sources"]] == ["Noisy Source"]
+    assert "Auto-pruned" in doc["pruned_sources"][0]["pruned_reason"]
+
+
+
 

@@ -57,6 +57,8 @@ DEFAULT_TZ = ZoneInfo("America/New_York")
 MAX_ITEMS_PER_DAY = 10
 PRIMARY_SLOTS = 8
 WILDCARD_SLOTS = 2
+PRUNE_MIN_RATED = 5
+PRUNE_MAX_SIGNAL_RATE = 0.15
 USER_AGENT = (
     "Mozilla/5.0 (compatible; news-radar/0.1; +https://github.com/shi70/news-radar)"
 )
@@ -330,6 +332,7 @@ def _fetch_rss_source(
     parsed = feedparser.parse(resp.text)
     feed_title = str(getattr(parsed.feed, "title", "") or name).strip()
 
+    max_items = int(source_cfg.get("max_items") or 0)
     candidates: list[Candidate] = []
     for entry in parsed.entries:
         published_at = _extract_entry_datetime(entry)
@@ -353,7 +356,141 @@ def _fetch_rss_source(
                 category_hint=category_hint,
             )
         )
+        if max_items and len(candidates) >= max_items:
+            break
     return candidates
+
+
+def _fetch_lobsters_source(
+    client: httpx.Client, source_cfg: dict[str, Any], cutoff: datetime
+) -> list[Candidate]:
+    name = source_cfg["name"]
+    url = source_cfg["url"]
+    min_score = int(source_cfg.get("min_score", 15))
+    max_items = int(source_cfg.get("max_items") or 20)
+    category_hint = str(source_cfg.get("category_hint", "Mixed"))
+
+    resp = client.get(url)
+    resp.raise_for_status()
+    rows = resp.json()
+    if not isinstance(rows, list):
+        return []
+
+    candidates: list[Candidate] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        score = int(row.get("score") or 0)
+        if score < min_score:
+            continue
+        created_raw = str(row.get("created_at") or "")
+        try:
+            published_at = datetime.fromisoformat(created_raw.replace("Z", "+00:00")).astimezone(timezone.utc)
+        except ValueError:
+            continue
+        if published_at < cutoff:
+            continue
+
+        title = str(row.get("title") or "").strip()
+        short_id = str(row.get("short_id") or "").strip()
+        item_url = str(row.get("url") or (f"https://lobste.rs/s/{short_id}" if short_id else "")).strip()
+        if not title or not item_url:
+            continue
+        submitter = str(row.get("submitter_user") or "Lobsters").strip()
+        tags = ", ".join(str(t) for t in (row.get("tags") or []))
+        comments = int(row.get("comment_count") or 0)
+        desc = strip_html(str(row.get("description") or ""), max_chars=260)
+        summary = f"Lobsters score: {score}, comments: {comments}, tags: [{tags}]."
+        if desc:
+            summary = f"{summary} {desc}"
+
+        candidates.append(
+            Candidate(
+                title=title,
+                url=item_url,
+                normalized_url=normalize_url(item_url),
+                author=submitter,
+                source=name,
+                published_at=published_at,
+                summary=summary,
+                category_hint=category_hint,
+            )
+        )
+        if len(candidates) >= max_items:
+            break
+    return candidates
+
+
+def _fetch_hf_papers_source(
+    client: httpx.Client, source_cfg: dict[str, Any], cutoff: datetime
+) -> list[Candidate]:
+    name = source_cfg["name"]
+    url = source_cfg["url"]
+    min_upvotes = int(source_cfg.get("min_upvotes", 15))
+    max_items = int(source_cfg.get("max_items") or 20)
+    category_hint = str(source_cfg.get("category_hint", "AI & Agents"))
+
+    resp = client.get(url)
+    resp.raise_for_status()
+    rows = resp.json()
+    if not isinstance(rows, list):
+        return []
+
+    candidates: list[Candidate] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        paper = row.get("paper") or {}
+        if not isinstance(paper, dict):
+            continue
+        upvotes = int(paper.get("upvotes") or 0)
+        if upvotes < min_upvotes:
+            continue
+        ts_raw = str(paper.get("submittedOnDailyAt") or row.get("publishedAt") or paper.get("publishedAt") or "")
+        try:
+            published_at = datetime.fromisoformat(ts_raw.replace("Z", "+00:00")).astimezone(timezone.utc)
+        except ValueError:
+            continue
+        if published_at < cutoff:
+            continue
+
+        paper_id = str(paper.get("id") or "").strip()
+        title = " ".join(str(row.get("title") or paper.get("title") or "").split())
+        if not paper_id or not title:
+            continue
+        item_url = f"https://huggingface.co/papers/{paper_id}"
+
+        authors_raw = paper.get("authors") or []
+        names = [str(a.get("name") or "").strip() for a in authors_raw if isinstance(a, dict) and a.get("name")]
+        org = (paper.get("organization") or row.get("organization") or {})
+        org_name = str(org.get("fullname") or org.get("name") or "").strip() if isinstance(org, dict) else ""
+        if names:
+            author = ", ".join(names[:2]) + (" et al." if len(names) > 2 else "")
+            if org_name:
+                author = f"{author} ({org_name})"
+        else:
+            author = org_name or "Hugging Face Papers"
+
+        ai_summary = strip_html(str(paper.get("ai_summary") or row.get("summary") or paper.get("summary") or ""), max_chars=360)
+        gh_repo = str(paper.get("githubRepo") or "").strip()
+        summary = f"HF Daily Papers upvotes: {upvotes}. {ai_summary}"
+        if gh_repo:
+            summary += f" Code: {gh_repo}"
+
+        candidates.append(
+            Candidate(
+                title=title,
+                url=item_url,
+                normalized_url=normalize_url(item_url),
+                author=author,
+                source=name,
+                published_at=published_at,
+                summary=summary,
+                category_hint=category_hint,
+            )
+        )
+    candidates.sort(key=lambda c: c.published_at, reverse=True)
+    return candidates[:max_items]
 
 
 def _batch_x_handle_queries(handles: list[str], max_query_len: int = 480) -> list[str]:
@@ -550,6 +687,10 @@ def fetch_all_candidates(
             try:
                 if src_type == "hackernews":
                     items = _fetch_hn_source(client, src, cutoff)
+                elif src_type == "lobsters":
+                    items = _fetch_lobsters_source(client, src, cutoff)
+                elif src_type == "hf_papers":
+                    items = _fetch_hf_papers_source(client, src, cutoff)
                 elif src_type in ("rss", "atom", "youtube"):
                     items = _fetch_rss_source(client, src, cutoff)
                 elif src_type == "x":
@@ -582,7 +723,7 @@ def dedupe_and_cap_candidates(
         local_seen.add(c.normalized_url)
         fresh.append(c)
 
-    # Preserve all curated feed items first so high-volume HN doesn't crowd them out.
+    # Preserve non-HN sources first and cap HN when other sources exist so every aggregator gets evaluated.
     curated = sorted(
         [c for c in fresh if c.hn_score is None],
         key=lambda x: x.published_at,
@@ -593,6 +734,8 @@ def dedupe_and_cap_candidates(
         key=lambda x: (x.hn_score or 0, x.published_at),
         reverse=True,
     )
+    if curated:
+        hn = hn[:35]
     combined = curated + hn
     return combined[:max_candidates]
 
@@ -750,6 +893,8 @@ def rerank_with_gemini(
         f"+ {WILDCARD_SLOTS} wild cards from adjacent or contrarian domains when candidates permit).\n"
         "- Treat manually clipped links, '+' upvotes, and evening-session takeaways as strong positive "
         "taste exemplars; treat '-' ratings as negative patterns to actively avoid.\n"
+        "- Draw across multiple sources and aggregators (not just Hacker News) whenever strong candidates exist, "
+        "avoiding more than 4 items from any single aggregator unless others are weak.\n"
         "- Only pick items from the provided candidate list using their exact integer candidate_id.\n"
         "- Never invent URLs, stats, or claims not supported by the candidate metadata.\n"
         "- Always extract the specific human author/creator name when present in the metadata.\n"
@@ -1816,11 +1961,155 @@ def build_taste_memory(
     }
 
 
+def compute_source_health(
+    feedback_path: Path = FEEDBACK_PATH,
+    *,
+    min_rated: int = PRUNE_MIN_RATED,
+    max_signal_rate: float = PRUNE_MAX_SIGNAL_RATE,
+) -> dict[str, dict[str, Any]]:
+    """Compute per-source feedback health from digest ratings in feedback.jsonl."""
+    # Deduplicate by (digest_date, rank) keeping the latest rating per shown digest item.
+    latest_by_item: dict[tuple[str, int], dict[str, Any]] = {}
+    for row in read_jsonl(feedback_path):
+        origin = str(row.get("origin") or "digest")
+        if origin != "digest":
+            continue
+        d_date = str(row.get("digest_date") or "")
+        rank = row.get("rank")
+        rating = str(row.get("rating") or "").strip().lower()
+        if d_date and isinstance(rank, int) and rating in ("+", "-", "skip"):
+            latest_by_item[(d_date, rank)] = row
+
+    ordered = sorted(
+        latest_by_item.values(),
+        key=lambda r: (str(r.get("digest_date") or ""), str(r.get("timestamp") or "")),
+    )
+    by_source: dict[str, dict[str, Any]] = {}
+    for row in ordered:
+        src = str(row.get("source") or "").strip()
+        if not src:
+            continue
+        entry = by_source.setdefault(
+            src,
+            {"up": 0, "down": 0, "skip": 0, "total": 0, "recent": []},
+        )
+        rating = str(row.get("rating") or "skip").strip().lower()
+        if rating == "+":
+            entry["up"] += 1
+        elif rating == "-":
+            entry["down"] += 1
+        else:
+            entry["skip"] += 1
+        entry["total"] += 1
+        entry["recent"].append(rating)
+
+    health: dict[str, dict[str, Any]] = {}
+    for src, e in by_source.items():
+        total = e["total"]
+        up = e["up"]
+        down = e["down"]
+        skip = e["skip"]
+        signal_rate = round(up / total, 3) if total else 0.0
+        last_five = e["recent"][-min_rated:]
+        should_prune = (
+            total >= min_rated
+            and signal_rate <= max_signal_rate
+            and "+" not in last_five
+        )
+        if should_prune:
+            status = "prune"
+        elif total >= 3 and up == 0:
+            status = "watch"
+        elif total >= 1:
+            status = "healthy"
+        else:
+            status = "new"
+        health[src] = {
+            "up": up,
+            "down": down,
+            "skip": skip,
+            "total": total,
+            "signal_rate": signal_rate,
+            "status": status,
+            "should_prune": should_prune,
+        }
+    return health
+
+
+def prune_low_signal_sources(
+    feeds_path: Path = FEEDS_PATH,
+    feedback_path: Path = FEEDBACK_PATH,
+    *,
+    dry_run: bool = False,
+    min_rated: int = PRUNE_MIN_RATED,
+    max_signal_rate: float = PRUNE_MAX_SIGNAL_RATE,
+) -> list[dict[str, Any]]:
+    """Move sources consistently rated '-' or 'skip' from `sources` to `pruned_sources` in feeds.yaml."""
+    if not feeds_path.exists():
+        return []
+    data = yaml.safe_load(feeds_path.read_text(encoding="utf-8")) or {}
+    sources = list(data.get("sources") or [])
+    pruned_list = list(data.get("pruned_sources") or [])
+    health = compute_source_health(
+        feedback_path, min_rated=min_rated, max_signal_rate=max_signal_rate
+    )
+
+    kept: list[dict[str, Any]] = []
+    newly_pruned: list[dict[str, Any]] = []
+    now_iso = datetime.now(tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    for src in sources:
+        name = str(src.get("name") or "")
+        h = health.get(name)
+        if h and h["should_prune"]:
+            archived = dict(src)
+            archived["pruned_at"] = now_iso
+            archived["pruned_reason"] = (
+                f"Auto-pruned: {h['up']}+ / {h['down']}- / {h['skip']} skip "
+                f"({int(h['signal_rate'] * 100)}% signal across {h['total']} rated items)"
+            )
+            newly_pruned.append(archived)
+            pruned_list.append(archived)
+        else:
+            kept.append(src)
+
+    if newly_pruned and not dry_run:
+        data["sources"] = kept
+        data["pruned_sources"] = pruned_list
+        header = (
+            "# Seeded long-form & aggregator sources for news-radar.\n"
+            f"# Sources with >= {min_rated} rated items, <= {int(max_signal_rate * 100)}% '+' signal, "
+            "and 0 recent '+' are auto-moved to `pruned_sources`.\n\n"
+        )
+        feeds_path.write_text(
+            header + yaml.safe_dump(data, sort_keys=False, allow_unicode=True),
+            encoding="utf-8",
+        )
+    return newly_pruned
+
+
+def cmd_prune(args: argparse.Namespace) -> int:
+    pruned = prune_low_signal_sources(dry_run=bool(args.dry_run))
+    if not pruned:
+        print(
+            f"No sources met auto-prune criteria "
+            f"(>= {PRUNE_MIN_RATED} rated items, <= {int(PRUNE_MAX_SIGNAL_RATE * 100)}% '+' signal, 0 recent '+')."
+        )
+        return 0
+    verb = "Would prune" if args.dry_run else "Auto-pruned"
+    for src in pruned:
+        print(f"- {verb}: {src['name']} ({src['pruned_reason']})")
+    if not args.dry_run and DOCS_DIR.exists():
+        write_ui_data()
+    return 0
+
+
 def log_ratings(
     digest_date: str | None,
     ratings_to_log: list[tuple[int, str, str]],
     *,
     promote_liked: bool = False,
+    auto_prune: bool = True,
 ) -> list[dict[str, Any]]:
     digest_path = find_digest_path(digest_date)
     resolved_date = digest_path.stem
@@ -1866,6 +2155,10 @@ def log_ratings(
     update_people_md(FEEDBACK_PATH, PEOPLE_PATH)
     if promote_liked and liked_ranks:
         queue_promote_digest(resolved_date, ranks=liked_ranks)
+    if auto_prune:
+        pruned = prune_low_signal_sources(FEEDS_PATH, FEEDBACK_PATH)
+        for src in pruned:
+            print(f"[auto-prune] Removed low-signal source '{src['name']}': {src['pruned_reason']}", file=sys.stderr)
     if DOCS_DIR.exists():
         write_ui_data()
     return records
@@ -2325,7 +2618,20 @@ def build_ui_data() -> dict[str, Any]:
     for fb in latest_feedback.values():
         rating_counts[fb["rating"]] = rating_counts.get(fb["rating"], 0) + 1
 
-    sources = load_feeds_config(FEEDS_PATH) if FEEDS_PATH.exists() else []
+    feeds_doc = yaml.safe_load(FEEDS_PATH.read_text(encoding="utf-8")) if FEEDS_PATH.exists() else {}
+    raw_sources = list((feeds_doc or {}).get("sources") or [])
+    pruned_sources = list((feeds_doc or {}).get("pruned_sources") or [])
+    source_health = compute_source_health(FEEDBACK_PATH)
+    sources = [
+        {
+            **src,
+            "health": source_health.get(
+                str(src.get("name") or ""),
+                {"up": 0, "down": 0, "skip": 0, "total": 0, "signal_rate": 0.0, "status": "new", "should_prune": False},
+            ),
+        }
+        for src in raw_sources
+    ]
     taste_md = TASTE_PATH.read_text(encoding="utf-8") if TASTE_PATH.exists() else ""
 
     return {
@@ -2341,6 +2647,7 @@ def build_ui_data() -> dict[str, Any]:
             "manual_clips": len(manual_clips),
             "queue_active": len(queue_state["active"]),
             "queue_completed": len(queue_state["completed"]),
+            "pruned_sources": len(pruned_sources),
         },
         "digests": digests,
         "queue": queue_state,
@@ -2350,6 +2657,7 @@ def build_ui_data() -> dict[str, Any]:
             "watchlist": watchlist,
         },
         "sources": sources,
+        "pruned_sources": pruned_sources,
         "taste_md": taste_md,
     }
 
@@ -2494,8 +2802,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument(
         "--max-candidates",
         type=int,
-        default=80,
-        help="Max unseen candidates passed to the single rerank call (default: 80).",
+        default=120,
+        help="Max unseen candidates passed to the single rerank call (default: 120).",
     )
     p_run.add_argument(
         "--mock",
@@ -2528,6 +2836,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="Also move all `+` rated items into the Evening Learning Session queue.",
     )
     p_rate.set_defaults(func=cmd_rate)
+
+    p_prune = sub.add_parser("prune", help="Auto-prune consistently noisy/skipped sources from feeds.yaml.")
+    p_prune.add_argument("--dry-run", action="store_true", help="Show sources that would be pruned without editing feeds.yaml.")
+    p_prune.set_defaults(func=cmd_prune)
 
     p_clip = sub.add_parser("clip", help="Save an external useful link into taste memory and evening queue.")
     p_clip.add_argument("--url", type=str, required=True, help="URL found outside seeded feeds.")
