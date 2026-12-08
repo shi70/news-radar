@@ -1,0 +1,192 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+
+import run_digest as rd
+
+
+def test_normalize_url_strips_tracking_and_trailing_slash() -> None:
+    url = "https://WWW.Example.com/post/abc/?utm_source=hn&b=2&a=1&fbclid=xyz#section"
+    assert rd.normalize_url(url) == "https://example.com/post/abc?a=1&b=2"
+
+
+def test_parse_ratings_arg_handles_commas_in_notes() -> None:
+    parsed = rd.parse_ratings_arg("1:+ great math, real capex numbers,3:- pure fluff,2:skip")
+    assert parsed == [
+        (1, "+", "great math, real capex numbers"),
+        (3, "-", "pure fluff"),
+        (2, "skip", ""),
+    ]
+
+
+def test_digest_markdown_roundtrip(tmp_path: Path) -> None:
+    items = [
+        rd.DigestItem(
+            rank=1,
+            title="Agent Evals in Production",
+            author="Simon Willison",
+            source="Simon Willison",
+            url="https://simonwillison.net/2026/dec/agent-evals/",
+            score=9,
+            category="AI & Agents",
+            is_wildcard=False,
+            why_it_passed="Concrete benchmark numbers and failure modes from real deployments.",
+        ),
+        rd.DigestItem(
+            rank=2,
+            title="Grid Transformers and Lead Times",
+            author="Jane Doe",
+            source="Hacker News",
+            url="https://example.org/grid-transformers",
+            score=8,
+            category="Wild Card",
+            is_wildcard=True,
+            why_it_passed="First-principles supply-chain bottleneck analysis adjacent to AI power.",
+        ),
+    ]
+    md = rd.format_digest_markdown(
+        items,
+        digest_date="2026-12-08",
+        hours=72,
+        total_fetched=20,
+        fresh_candidates=15,
+        model_label="gemini-4-neon (MEDIUM)",
+    )
+    digest_file = tmp_path / "2026-12-08.md"
+    digest_file.write_text(md, encoding="utf-8")
+
+    parsed = rd.parse_digest_markdown(digest_file)
+    assert len(parsed) == 2
+    assert parsed[0].author == "Simon Willison"
+    assert parsed[0].score == 9
+    assert parsed[0].is_wildcard is False
+    assert parsed[1].is_wildcard is True
+    assert parsed[1].url == "https://example.org/grid-transformers"
+
+
+def test_update_people_md_promotes_recurring_and_keeps_manual_notes(tmp_path: Path) -> None:
+    feedback = tmp_path / "feedback.jsonl"
+    people = tmp_path / "people.md"
+    people.write_text(
+        "# Old\n\n<!-- manual-notes -->\n## Manual Notes\n\n- Keep watching Dylan Patel\n",
+        encoding="utf-8",
+    )
+    rd.append_jsonl(
+        feedback,
+        [
+            {
+                "timestamp": "2026-12-07T12:00:00Z",
+                "digest_date": "2026-12-07",
+                "rating": "+",
+                "author": "Nathan Lambert",
+                "source": "Interconnects",
+                "note": "sharp RLHF breakdown",
+            },
+            {
+                "timestamp": "2026-12-08T12:00:00Z",
+                "digest_date": "2026-12-08",
+                "rating": "+",
+                "author": "Nathan Lambert",
+                "source": "Interconnects",
+                "note": "primary eval numbers",
+            },
+            {
+                "timestamp": "2026-12-08T12:05:00Z",
+                "digest_date": "2026-12-08",
+                "rating": "+",
+                "author": "Aswath Damodaran",
+                "source": "Musings on Markets",
+                "note": "clean DCF framework",
+            },
+        ],
+    )
+    rd.update_people_md(feedback_path=feedback, people_path=people)
+    text = people.read_text(encoding="utf-8")
+    assert "| Nathan Lambert | Interconnects | 2 | 0 | 2026-12-08 |" in text
+    assert "| Aswath Damodaran | Musings on Markets | 2026-12-08 | clean DCF framework |" in text
+    assert "- Keep watching Dylan Patel" in text
+
+
+def test_dedupe_keeps_curated_ahead_of_hn_cap() -> None:
+    now = datetime.now(tz=timezone.utc)
+    curated = rd.Candidate(
+        title="Deep Dive",
+        url="https://semianalysis.com/p/deep-dive",
+        normalized_url="https://semianalysis.com/p/deep-dive",
+        author="Dylan Patel",
+        source="SemiAnalysis",
+        published_at=now,
+        summary="Real fab numbers.",
+    )
+    hn_items = [
+        rd.Candidate(
+            title=f"HN Story {i}",
+            url=f"https://example.com/{i}",
+            normalized_url=f"https://example.com/{i}",
+            author="pg",
+            source="Hacker News",
+            published_at=now,
+            summary="HN item",
+            hn_score=500 - i,
+        )
+        for i in range(5)
+    ]
+    seen = {rd.normalize_url("https://example.com/0")}
+    result = rd.dedupe_and_cap_candidates(hn_items + [curated], seen_urls=seen, max_candidates=3)
+    assert len(result) == 3
+    assert result[0].source == "SemiAnalysis"
+    assert all(c.url != "https://example.com/0" for c in result)
+
+
+def test_rerank_mock_enforces_five_item_cap() -> None:
+    now = datetime.now(tz=timezone.utc)
+    cands = [
+        rd.Candidate(
+            title=f"Agent Benchmark Study {i}",
+            url=f"https://example.com/a/{i}",
+            normalized_url=f"https://example.com/a/{i}",
+            author=f"Author {i}",
+            source=f"Source {i}",
+            published_at=now,
+            summary="Measured eval latency and unit economics.",
+        )
+        for i in range(8)
+    ]
+    items = rd.rerank_mock(cands)
+    assert len(items) == 5
+    assert [i.rank for i in items] == [1, 2, 3, 4, 5]
+    assert sum(1 for i in items if i.is_wildcard) == 1
+
+
+def test_invalid_thinking_level_raises() -> None:
+    with pytest.raises(ValueError, match="Invalid thinking level"):
+        rd._gemini_generate_json(
+            api_key="dummy",
+            model="gemini-4-neon",
+            thinking_level="MINIMAL",
+            system_prompt="s",
+            user_prompt="u",
+            json_schema={"type": "object"},
+        )
+
+
+def test_clean_author_name_strips_email_suffixes() -> None:
+    assert rd._clean_author_name("Aswath Damodaran (noreply@blogger.com)") == "Aswath Damodaran"
+    assert rd._clean_author_name("Nathan Lambert <nathan@example.com>") == "Nathan Lambert"
+
+
+def test_calibrate_heuristic_returns_diffable_proposal() -> None:
+    taste = rd.TASTE_PATH.read_text(encoding="utf-8")
+    recent = [
+        {"rating": "+", "author": "Nathan Lambert", "source": "Interconnects", "note": "great RL math"},
+        {"rating": "+", "author": "Nathan Lambert", "source": "Interconnects", "note": "clear eval table"},
+        {"rating": "-", "author": "Anon", "source": "Hacker News", "note": "recycled hype"},
+    ]
+    res = rd._calibrate_heuristic(recent, taste)
+    assert "great RL math" in res["proposed_taste_md"]
+    assert "recycled hype" in res["proposed_taste_md"]
+    assert any("Nathan Lambert" in s for s in res["author_suggestions"])
+

@@ -1,0 +1,51 @@
+# Seeded sources for news-radar v1 (RSS/Atom + Hacker News API; no X scraping).
+
+sources:
+  - name: Hacker News
+    type: hackernews
+    url: https://hacker-news.firebaseio.com/v0/topstories.json
+    min_score: 100
+    max_scan: 120
+    category_hint: Mixed
+
+  - name: Interconnects
+    type: rss
+    url: https://www.interconnects.ai/feed
+    default_author: Nathan Lambert
+    category_hint: AI & Agents
+
+  - name: Simon Willison
+    type: rss
+    url: https://simonwillison.net/atom/everything/
+    default_author: Simon Willison
+    category_hint: AI & Agents
+
+  - name: One Useful Thing
+    type: rss
+    url: https://www.oneusefulthing.org/feed
+    default_author: Ethan Mollick
+    category_hint: AI & Agents
+
+  - name: SemiAnalysis
+    type: rss
+    url: https://semianalysis.com/feed
+    default_author: Dylan Patel / SemiAnalysis
+    category_hint: AI Infra & Finance
+
+  - name: Musings on Markets
+    type: rss
+    url: https://aswathdamodaran.blogspot.com/feeds/posts/default
+    default_author: Aswath Damodaran
+    category_hint: AI Infra & Finance
+
+  - name: Dwarkesh Podcast
+    type: rss
+    url: https://dwarkesh.com/feed
+    default_author: Dwarkesh Patel
+    category_hint: AI & Agents
+
+  - name: BG2 Pod
+    type: rss
+    url: https://www.youtube.com/feeds/videos.xml?channel_id=UC-yRDvpR99LUc5l7i7jLzew
+    default_author: Brad Gerstner & Bill Gurley
+    category_hint: AI Infra & Finance

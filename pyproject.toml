@@ -1,0 +1,20 @@
+[project]
+name = "news-radar"
+version = "0.1.0"
+description = "Minimal, zero-database personal discovery radar managed with uv"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "feedparser>=6.0.11",
+    "httpx>=0.28.1",
+    "pyyaml>=6.0.2",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+
