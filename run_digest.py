@@ -419,6 +419,7 @@ def _gemini_generate_json(
     system_prompt: str,
     user_prompt: str,
     json_schema: dict[str, Any],
+    schema_name: str = "structured_response",
 ) -> dict[str, Any]:
     level = thinking_level.upper()
     if level not in VALID_THINKING_LEVELS:
@@ -427,18 +428,26 @@ def _gemini_generate_json(
         )
 
     api_base = os.environ.get("GEMINI_API_BASE", DEFAULT_GEMINI_API_BASE).rstrip("/")
-    endpoint = f"{api_base}/models/{model}:generateContent"
+    endpoint = f"{api_base}/openai/chat/completions"
 
-    # Gemini 4 Neon rules:
-    # - Use thinkingConfig.thinkingLevel (LOW/MEDIUM/HIGH/XHIGH), never thinkingBudget/MINIMAL.
-    # - Omit temperature/topP/topK and avoid cramped maxOutputTokens (shared with thinking tokens).
+    # Gemini 4 Neon via Google's OpenAI-compatible endpoint:
+    # - Standard Authorization: Bearer auth works both locally/in CI and with proxy-swapped http_secrets.
+    # - Maps reasoning_effort (low/medium/high/xhigh) onto Gemini 4 thinkingLevel.
+    # - Omit sampling overrides and cramped max_tokens (shared with thinking tokens).
     payload: dict[str, Any] = {
-        "systemInstruction": {"parts": [{"text": system_prompt}]},
-        "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
-        "generationConfig": {
-            "thinkingConfig": {"thinkingLevel": level},
-            "responseMimeType": "application/json",
-            "responseJsonSchema": json_schema,
+        "model": model,
+        "reasoning_effort": level.lower(),
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+        "response_format": {
+            "type": "json_schema",
+            "json_schema": {
+                "name": schema_name,
+                "strict": True,
+                "schema": json_schema,
+            },
         },
     }
 
@@ -447,7 +456,7 @@ def _gemini_generate_json(
             endpoint,
             headers={
                 "Content-Type": "application/json",
-                "x-goog-api-key": api_key,
+                "Authorization": f"Bearer {api_key}",
             },
             json=payload,
         )
@@ -455,22 +464,16 @@ def _gemini_generate_json(
             raise RuntimeError(f"Gemini API error ({resp.status_code}): {resp.text[:800]}")
         data = resp.json()
 
-    candidates = data.get("candidates") or []
-    if not candidates:
-        raise RuntimeError(f"Gemini returned no candidates: {json.dumps(data)[:600]}")
+    choices = data.get("choices") or []
+    if not choices:
+        raise RuntimeError(f"Gemini returned no choices: {json.dumps(data)[:600]}")
 
-    first = candidates[0]
-    finish_reason = first.get("finishReason")
-    if finish_reason not in (None, "STOP"):
-        print(f"[warn] Gemini finishReason={finish_reason}", file=sys.stderr)
+    first = choices[0]
+    finish_reason = first.get("finish_reason")
+    if finish_reason not in (None, "stop"):
+        print(f"[warn] Gemini finish_reason={finish_reason}", file=sys.stderr)
 
-    parts = (first.get("content") or {}).get("parts") or []
-    text_parts = [
-        p.get("text", "")
-        for p in parts
-        if isinstance(p, dict) and p.get("text") and not p.get("thought")
-    ]
-    raw_text = "".join(text_parts).strip()
+    raw_text = str((first.get("message") or {}).get("content") or "").strip()
     if not raw_text:
         raise RuntimeError("Gemini returned an empty response body.")
     return json.loads(raw_text)
@@ -540,10 +543,12 @@ def rerank_with_gemini(
                         "is_wildcard",
                         "why_it_passed",
                     ],
+                    "additionalProperties": False,
                 },
             }
         },
         "required": ["items"],
+        "additionalProperties": False,
     }
 
     system_prompt = (
@@ -1229,6 +1234,7 @@ def _calibrate_with_gemini(
             },
         },
         "required": ["summary", "proposed_taste_md", "author_suggestions", "feed_suggestions"],
+        "additionalProperties": False,
     }
 
     system_prompt = (

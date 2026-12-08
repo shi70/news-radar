@@ -73,7 +73,7 @@ All state lives in plain, git-tracked files—no SQLite, no hosted DB, no scrapi
 
 - **Hard daily cap**: `MAX_ITEMS_PER_DAY = 5` (up to 4 high-alignment + 1 wild card).
 - **Grounded URLs**: LLM rerank selects candidates by integer `candidate_id`; canonical URLs always come from the fetched candidate objects, never generated text.
-- **Gemini 4 Neon compatibility**: Uses `thinkingConfig.thinkingLevel` (`LOW`/`MEDIUM`/`HIGH`/`XHIGH`) and `responseMimeType: "application/json"` with `responseJsonSchema`; never sends `thinkingBudget`, `MINIMAL`, or sampling overrides (`temperature`/`topP`/`topK`).
+- **Gemini 4 Neon compatibility**: Uses Google's OpenAI-compatible Gemini endpoint (`/v1beta/openai/chat/completions`) with `Authorization: Bearer`, `reasoning_effort` (`low`/`medium`/`high`/`xhigh`), and strict `json_schema` output; never sends `thinkingBudget`, `minimal`, or sampling overrides.
 - **Non-destructive calibration**: `calibrate` only prints a unified diff (`a/taste.md` → `b/taste.md`) and suggestions to stdout; it never overwrites `taste.md` or `feeds.yaml`.
 - **Manual notes safety**: `update_people_md` preserves everything from `<!-- manual-notes -->` onward.
 

@@ -50,7 +50,7 @@ jobs:
           if [ "${{ inputs.dry_run }}" = "true" ]; then
             ARGS+=(--dry-run)
           fi
-          uv run python run_digest.py "${ARGS[@]}"
+          uv run --no-dev python run_digest.py "${ARGS[@]}"
 
       - name: Commit updated digest and seen history
         if: ${{ inputs.dry_run != true }}
