@@ -54,7 +54,9 @@ DEFAULT_THINKING_LEVEL = "MEDIUM"
 VALID_THINKING_LEVELS = ("LOW", "MEDIUM", "HIGH", "XHIGH")
 DEFAULT_GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta"
 DEFAULT_TZ = ZoneInfo("America/New_York")
-MAX_ITEMS_PER_DAY = 5
+MAX_ITEMS_PER_DAY = 10
+PRIMARY_SLOTS = 8
+WILDCARD_SLOTS = 2
 USER_AGENT = (
     "Mozilla/5.0 (compatible; news-radar/0.1; +https://github.com/shi70/news-radar)"
 )
@@ -503,8 +505,8 @@ def rerank_with_gemini(
             "items": {
                 "type": "array",
                 "description": (
-                    f"Up to {target_count} selected items (hard cap 5: up to 4 high-alignment "
-                    "+ 1 wild card from an adjacent or contrarian domain)."
+                    f"Up to {target_count} selected items (hard cap {MAX_ITEMS_PER_DAY}: up to {PRIMARY_SLOTS} "
+                    f"high-alignment + {WILDCARD_SLOTS} wild cards from adjacent or contrarian domains)."
                 ),
                 "maxItems": target_count,
                 "items": {
@@ -563,8 +565,8 @@ def rerank_with_gemini(
         "You are a ruthlessly selective research editor and personalized recommendation engine "
         "curating a daily discovery radar.\n"
         "Follow taste.md and the user's Learned Taste Memory strictly:\n"
-        "- Hard cap: at most 5 items (aim for 4 high-alignment items + 1 wild card from an adjacent "
-        "or contrarian domain when candidates permit).\n"
+        f"- Hard cap: at most {MAX_ITEMS_PER_DAY} items (aim for {PRIMARY_SLOTS} high-alignment items "
+        f"+ {WILDCARD_SLOTS} wild cards from adjacent or contrarian domains when candidates permit).\n"
         "- Treat manually clipped links, '+' upvotes, and evening-session takeaways as strong positive "
         "taste exemplars; treat '-' ratings as negative patterns to actively avoid.\n"
         "- Only pick items from the provided candidate list using their exact integer candidate_id.\n"
@@ -640,10 +642,15 @@ def rerank_with_gemini(
         if len(picked) >= MAX_ITEMS_PER_DAY:
             break
 
-    # Put high-alignment items first (by score desc), wild card last.
+    # Put high-alignment items first (by score desc), wild cards last.
     primary = sorted([i for i in picked if not i.is_wildcard], key=lambda x: x.score, reverse=True)
     wildcards = sorted([i for i in picked if i.is_wildcard], key=lambda x: x.score, reverse=True)
-    ordered = (primary[:4] + wildcards[:1] + primary[4:] + wildcards[1:])[:MAX_ITEMS_PER_DAY]
+    ordered = (
+        primary[:PRIMARY_SLOTS]
+        + wildcards[:WILDCARD_SLOTS]
+        + primary[PRIMARY_SLOTS:]
+        + wildcards[WILDCARD_SLOTS:]
+    )[:MAX_ITEMS_PER_DAY]
     for idx, item in enumerate(ordered, start=1):
         item.rank = idx
     return ordered
@@ -727,22 +734,23 @@ def rerank_mock(candidates: list[Candidate]) -> list[DigestItem]:
     source_counts: dict[str, int] = defaultdict(int)
     for row in primary_pool:
         src = row[3].source
-        if source_counts[src] >= 2 and len(primary_pool) > 4:
+        if source_counts[src] >= 3 and len(primary_pool) > PRIMARY_SLOTS:
             continue
         selected_primary.append(row)
         source_counts[src] += 1
-        if len(selected_primary) == 4:
+        if len(selected_primary) == PRIMARY_SLOTS:
             break
 
-    # Pick 1 wild card if available, otherwise pick a distinct-source runner-up.
+    # Pick up to WILDCARD_SLOTS wild cards, falling back to distinct runner-ups if needed.
     chosen_urls = {r[3].normalized_url for r in selected_primary}
     selected_wildcard: list[tuple[float, str, str, Candidate]] = []
     for row in wildcard_pool:
         if row[3].normalized_url not in chosen_urls:
             selected_wildcard.append(row)
             chosen_urls.add(row[3].normalized_url)
-            break
-    if not selected_wildcard:
+            if len(selected_wildcard) == WILDCARD_SLOTS:
+                break
+    if len(selected_wildcard) < WILDCARD_SLOTS:
         for row in scored:
             if row[3].normalized_url not in chosen_urls:
                 selected_wildcard.append(
@@ -754,7 +762,8 @@ def rerank_mock(candidates: list[Candidate]) -> list[DigestItem]:
                     )
                 )
                 chosen_urls.add(row[3].normalized_url)
-                break
+                if len(selected_wildcard) == WILDCARD_SLOTS:
+                    break
 
     final_rows = (selected_primary + selected_wildcard)[:MAX_ITEMS_PER_DAY]
     items: list[DigestItem] = []

@@ -143,7 +143,7 @@ def test_dedupe_keeps_curated_ahead_of_hn_cap() -> None:
     assert all(c.url != "https://example.com/0" for c in result)
 
 
-def test_rerank_mock_enforces_five_item_cap() -> None:
+def test_rerank_mock_enforces_ten_item_cap() -> None:
     now = datetime.now(tz=timezone.utc)
     cands = [
         rd.Candidate(
@@ -155,12 +155,12 @@ def test_rerank_mock_enforces_five_item_cap() -> None:
             published_at=now,
             summary="Measured eval latency and unit economics.",
         )
-        for i in range(8)
+        for i in range(14)
     ]
     items = rd.rerank_mock(cands)
-    assert len(items) == 5
-    assert [i.rank for i in items] == [1, 2, 3, 4, 5]
-    assert sum(1 for i in items if i.is_wildcard) == 1
+    assert len(items) == 10
+    assert [i.rank for i in items] == list(range(1, 11))
+    assert sum(1 for i in items if i.is_wildcard) == 2
 
 
 def test_invalid_thinking_level_raises() -> None:

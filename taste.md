@@ -12,10 +12,10 @@
    - Compute supply chains, semiconductors, power/datacenter bottlenecks, capex vs. unit economics, and capital allocation.
    - Valuation frameworks, corporate finance, primary filings, and durable investing mental models.
 
-## Wild Card Allocation (20% Weight — 1 Slot/Day)
+## Wild Card Allocation (20% Weight — 2 Slots/Day)
 
-- Reserve **1 of the 5 slots** for a standout piece from an adjacent or contrarian domain (e.g., systems engineering, energy, macro/history, biotech, decision science, or a sharp counter-consensus critique of mainstream AI narratives).
-- A wild card still must meet the High-Signal Markers; never pick filler just to fill the slot.
+- Reserve **2 of the 10 slots** for standout pieces from adjacent or contrarian domains (e.g., systems engineering, energy, macro/history, biotech, decision science, or a sharp counter-consensus critique of mainstream AI narratives).
+- Wild cards still must meet the High-Signal Markers; never pick filler just to fill a slot.
 
 ## High-Signal Markers (Strong Boost)
 
@@ -35,7 +35,7 @@
 
 ## Output Contract
 
-- **Hard cap**: at most **5 items per day** (target: **4 high-alignment + 1 wild card**).
+- **Hard cap**: at most **10 items per day** (target: **8 high-alignment + 2 wild cards**).
 - **Required fields per item**:
   1. **Title**
   2. **Author / Source** (always extract the specific human author/creator name when available, alongside the publication/feed)

@@ -75,11 +75,11 @@ The workflow [`.github/workflows/daily-digest.yml`](.github/workflows/daily-dige
 
 All state lives in plain, git-tracked files—no SQLite, no hosted DB, no scraping daemon:
 
-- `taste.md` — Evolving ranking rubric, focus weights, penalties, and 5-item/day output contract.
+- `taste.md` — Evolving ranking rubric, focus weights, penalties, and 10-item/day output contract.
 - `feeds.yaml` — Seeded RSS/Atom/YouTube feeds and Hacker News API filters (`min_score: 100`).
 - `run_digest.py` — Single-file CLI implementing `run`, `rate`, `clip`, `queue`, `calibrate`, `build-ui`, and `serve`.
 - `docs/` — Zero-build Vanilla HTML/CSS/JS editorial UI (`index.html`, `styles.css`, `app.js`, generated `data.json`).
-- `digests/YYYY-MM-DD.md` — Daily rendered digests (max 5 items: 4 high-alignment + 1 wild card).
+- `digests/YYYY-MM-DD.md` — Daily rendered digests (max 10 items: 8 high-alignment + 2 wild cards).
 - `seen.jsonl` — Append-only history of shown/clipped URLs for deduplication.
 - `feedback.jsonl` — Append-only `+`/`-`/`skip` ratings, manual clips (`origin: "manual_clip"`), and evening takeaways (`origin: "evening_takeaway"`).
 - `reading_queue.jsonl` & `learning_queue.md` — Append-only Evening Learning Session queue and human-readable reading checklist.
@@ -99,7 +99,7 @@ All state lives in plain, git-tracked files—no SQLite, no hosted DB, no scrapi
 
 ### Invariants
 
-- **Hard daily cap**: `MAX_ITEMS_PER_DAY = 5` (up to 4 high-alignment + 1 wild card).
+- **Hard daily cap**: `MAX_ITEMS_PER_DAY = 10` (up to 8 high-alignment + 2 wild cards).
 - **Grounded URLs**: LLM rerank selects candidates by integer `candidate_id`; canonical URLs always come from the fetched candidate objects, never generated text.
 - **Gemini 4 Neon compatibility**: Uses Google's OpenAI-compatible Gemini endpoint (`/v1beta/openai/chat/completions`) with `Authorization: Bearer`, `reasoning_effort` (`low`/`medium`/`high`/`xhigh`), and strict `json_schema` output; never sends `thinkingBudget`, `minimal`, or sampling overrides.
 - **Non-destructive calibration**: `calibrate` only prints a unified diff (`a/taste.md` → `b/taste.md`) and suggestions to stdout; it never overwrites `taste.md` or `feeds.yaml`.
