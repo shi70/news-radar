@@ -71,7 +71,8 @@ def test_update_people_md_promotes_recurring_and_keeps_manual_notes(tmp_path: Pa
     feedback = tmp_path / "feedback.jsonl"
     people = tmp_path / "people.md"
     people.write_text(
-        "# Old\n\n<!-- manual-notes -->\n## Manual Notes\n\n- Keep watching Dylan Patel\n",
+        "# Old\n> Add manual notes below the `<!-- manual-notes -->` marker.\n\n"
+        "<!-- manual-notes -->\n## Manual Notes\n\n- Keep watching Dylan Patel\n",
         encoding="utf-8",
     )
     rd.append_jsonl(
@@ -108,6 +109,7 @@ def test_update_people_md_promotes_recurring_and_keeps_manual_notes(tmp_path: Pa
     assert "| Nathan Lambert | Interconnects | 2 | 0 | 2026-12-08 |" in text
     assert "| Aswath Damodaran | Musings on Markets | 2026-12-08 | clean DCF framework |" in text
     assert "- Keep watching Dylan Patel" in text
+    assert text.count("## Recurring Voices") == 1
 
 
 def test_dedupe_keeps_curated_ahead_of_hn_cap() -> None:

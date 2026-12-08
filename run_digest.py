@@ -976,8 +976,9 @@ def update_people_md(feedback_path: Path = FEEDBACK_PATH, people_path: Path = PE
     )
     if people_path.exists():
         existing = people_path.read_text(encoding="utf-8")
-        if PEOPLE_MANUAL_MARKER in existing:
-            manual_tail = existing[existing.index(PEOPLE_MANUAL_MARKER) :].lstrip("\n")
+        marker_match = re.search(rf"(?m)^{re.escape(PEOPLE_MANUAL_MARKER)}\s*$", existing)
+        if marker_match:
+            manual_tail = existing[marker_match.start() :].lstrip("\n")
 
     def _escape_cell(text: str) -> str:
         return text.replace("|", "\\|").replace("\n", " ").strip()
