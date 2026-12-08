@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-08T20:11:54Z",
+  "generated_at": "2026-12-08T20:28:55Z",
   "repo": "shi70/news-radar",
   "stats": {
     "total_digests": 1,
@@ -257,11 +257,77 @@
       "category_hint": "AI & Agents"
     },
     {
-      "name": "BG2 Pod",
-      "type": "rss",
+      "name": "BG2 Pod (YouTube)",
+      "type": "youtube",
       "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UC-yRDvpR99LUc5l7i7jLzew",
       "default_author": "Brad Gerstner & Bill Gurley",
       "category_hint": "AI Infra & Finance"
+    },
+    {
+      "name": "Andrej Karpathy (YouTube)",
+      "type": "youtube",
+      "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCXUPKJO5MZQN11PqgIvyuvQ",
+      "default_author": "Andrej Karpathy",
+      "category_hint": "AI & Agents"
+    },
+    {
+      "name": "AI Engineer (YouTube)",
+      "type": "youtube",
+      "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCLKPca3kwwd-B59HNr-_lvA",
+      "default_author": "AI Engineer",
+      "category_hint": "AI & Agents"
+    },
+    {
+      "name": "Latent Space (YouTube)",
+      "type": "youtube",
+      "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCxBcwypKK-W3GHd_RZ9FZrQ",
+      "default_author": "swyx & Alessio",
+      "category_hint": "AI & Agents"
+    },
+    {
+      "name": "Anthropic (YouTube)",
+      "type": "youtube",
+      "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCrDwWp7EBBv4NwvScIpBDOA",
+      "default_author": "Anthropic",
+      "category_hint": "AI & Agents"
+    },
+    {
+      "name": "Google DeepMind (YouTube)",
+      "type": "youtube",
+      "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCP7jMXSY2xbc3KCAE0MHQ-A",
+      "default_author": "Google DeepMind",
+      "category_hint": "AI & Agents"
+    },
+    {
+      "name": "X — Core AI & Finance Voices",
+      "type": "x",
+      "handles": [
+        "karpathy",
+        "simonw",
+        "swyx",
+        "emollick",
+        "natolambert",
+        "dylan522p",
+        "dwarkesh_sp",
+        "hamelhusain",
+        "chiphuyen",
+        "bgurley",
+        "altcap",
+        "AswathDamodaran"
+      ],
+      "min_likes": 50,
+      "min_text_len": 60,
+      "max_results": 50,
+      "category_hint": "Mixed"
+    },
+    {
+      "name": "X — AI Agents & Infra Signal Search",
+      "type": "x",
+      "query": "(\"agent evals\" OR \"agent harness\" OR \"inference economics\" OR \"AI capex\" OR \"datacenter power\") -is:retweet -is:reply lang:en",
+      "min_likes": 100,
+      "min_text_len": 80,
+      "max_results": 50,
+      "category_hint": "Mixed"
     }
   ],
   "taste_md": "# Taste Rubric\n\n> Evolving ranking rubric for the daily discovery radar.\n> Edit directly or review weekly proposals from `uv run python run_digest.py calibrate`.\n\n## Active Focus (80% Weight)\n\n1. **Frontier AI, Agent Workflows, Evals & Impact on Work/Life**\n   - Model capabilities, reasoning/agent architectures, tool use, eval methodology, reliability, and real-world deployment lessons.\n   - Second-order effects of AI on engineering, knowledge work, organizations, and personal leverage.\n2. **AI Infrastructure Economics, Investing & Financial Literacy**\n   - Compute supply chains, semiconductors, power/datacenter bottlenecks, capex vs. unit economics, and capital allocation.\n   - Valuation frameworks, corporate finance, primary filings, and durable investing mental models.\n\n## Wild Card Allocation (20% Weight — 2 Slots/Day)\n\n- Reserve **2 of the 10 slots** for standout pieces from adjacent or contrarian domains (e.g., systems engineering, energy, macro/history, biotech, decision science, or a sharp counter-consensus critique of mainstream AI narratives).\n- Wild cards still must meet the High-Signal Markers; never pick filler just to fill a slot.\n\n## High-Signal Markers (Strong Boost)\n\n- **First-principles reasoning**: derives conclusions from fundamentals rather than consensus repetition.\n- **Primary data, benchmarks, or filings**: cites measurements, experiments, financial statements, or original research.\n- **Builders sharing real numbers and trade-offs**: latency, cost, failure modes, production architecture, or post-mortems.\n- **Evergreen mental models**: insights that will still be worth re-reading in 12 months.\n- **New voices worth following**: independent practitioners, researchers, or analysts with distinct signal (**always extract the author/creator name**).\n\n## Hard Penalties (Strong Demotion / Exclude)\n\n- Recycled news recaps or aggregator rewrites that add no original analysis.\n- Listicles (\"10 tools to...\", \"Top 7 prompts...\").\n- Engagement bait, clickbait framing, or breathless hype.\n- Outrage, culture-war commentary, or personality drama.\n- Intraday price noise, short-term ticker chatter, or reactionary market headlines.\n\n## Output Contract\n\n- **Hard cap**: at most **10 items per day** (target: **8 high-alignment + 2 wild cards**).\n- **Required fields per item**:\n  1. **Title**\n  2. **Author / Source** (always extract the specific human author/creator name when available, alongside the publication/feed)\n  3. **URL** (exact canonical candidate URL — never fabricated)\n  4. **Score** (`1`–`10` integer)\n  5. **Category** (e.g., `AI & Agents`, `AI Infra & Finance`, `Wild Card`)\n  6. **Why it passed** (1 crisp sentence tying the item to the rubric above)\n"

@@ -196,12 +196,59 @@ def test_calibrate_heuristic_returns_diffable_proposal() -> None:
 def test_build_ui_data_includes_digests_and_feedback() -> None:
     payload = rd.build_ui_data()
     assert payload["repo"] == "shi70/news-radar"
-    assert len(payload["sources"]) == 8
+    assert len(payload["sources"]) >= 13
     assert payload["stats"]["total_digests"] >= 1
     first = payload["digests"][0]
     assert first["date"] == "2026-12-08"
     assert len(first["items"]) == 5
     assert first["items"][0]["feedback"]["rating"] == "+"
+
+
+def test_x_handle_query_batching_respects_limit() -> None:
+    handles = [f"researcher_{i:02d}" for i in range(40)]
+    queries = rd._batch_x_handle_queries(handles, max_query_len=200)
+    assert len(queries) >= 2
+    assert all(len(q) <= 200 for q in queries)
+    assert all(q.endswith(") -is:retweet -is:reply") for q in queries)
+
+
+def test_parse_x_tweets_expands_note_tweet_and_filters_likes() -> None:
+    now = datetime.now(tz=timezone.utc)
+    payload = {
+        "data": [
+            {
+                "id": "1900000001",
+                "author_id": "u1",
+                "created_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "text": "Short truncated preview https://t.co/abc",
+                "note_tweet": {
+                    "text": "First-principles breakdown of inference KV-cache bottlenecks and real latency numbers. Read https://t.co/abc",
+                    "entities": {
+                        "urls": [{"url": "https://t.co/abc", "expanded_url": "https://example.org/kv-cache"}]
+                    },
+                },
+                "public_metrics": {"like_count": 240, "bookmark_count": 90, "retweet_count": 40, "reply_count": 12},
+            },
+            {
+                "id": "1900000002",
+                "author_id": "u1",
+                "created_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "text": "Low engagement tweet that should be filtered out by min_likes threshold.",
+                "public_metrics": {"like_count": 5, "bookmark_count": 0, "retweet_count": 0, "reply_count": 0},
+            },
+        ],
+        "includes": {
+            "users": [{"id": "u1", "name": "Andrej Karpathy", "username": "karpathy"}]
+        },
+    }
+    cfg = {"name": "X — Voices", "min_likes": 50, "min_text_len": 40, "category_hint": "AI & Agents"}
+    cutoff = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    cands = rd._parse_x_tweets(payload, cfg, cutoff)
+    assert len(cands) == 1
+    assert cands[0].author == "Andrej Karpathy (@karpathy)"
+    assert cands[0].url == "https://x.com/karpathy/status/1900000001"
+    assert "https://example.org/kv-cache" in cands[0].summary
+    assert "240 likes" in cands[0].summary
 
 
 def test_clip_external_link_and_evening_queue_lifecycle(tmp_path: Path) -> None:

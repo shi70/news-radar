@@ -1,6 +1,7 @@
-# Seeded sources for news-radar v1 (RSS/Atom + Hacker News API; no X scraping).
+# Seeded sources for news-radar (Hacker News, RSS/Atom, YouTube Atom, and X API v2).
 
 sources:
+  # --- Hacker News ---
   - name: Hacker News
     type: hackernews
     url: https://hacker-news.firebaseio.com/v0/topstories.json
@@ -8,6 +9,7 @@ sources:
     max_scan: 120
     category_hint: Mixed
 
+  # --- Newsletters, Blogs & Podcasts (RSS/Atom) ---
   - name: Interconnects
     type: rss
     url: https://www.interconnects.ai/feed
@@ -44,8 +46,68 @@ sources:
     default_author: Dwarkesh Patel
     category_hint: AI & Agents
 
-  - name: BG2 Pod
-    type: rss
+  # --- YouTube Channels (Official Atom Feeds, zero API key needed) ---
+  - name: BG2 Pod (YouTube)
+    type: youtube
     url: https://www.youtube.com/feeds/videos.xml?channel_id=UC-yRDvpR99LUc5l7i7jLzew
     default_author: Brad Gerstner & Bill Gurley
     category_hint: AI Infra & Finance
+
+  - name: Andrej Karpathy (YouTube)
+    type: youtube
+    url: https://www.youtube.com/feeds/videos.xml?channel_id=UCXUPKJO5MZQN11PqgIvyuvQ
+    default_author: Andrej Karpathy
+    category_hint: AI & Agents
+
+  - name: AI Engineer (YouTube)
+    type: youtube
+    url: https://www.youtube.com/feeds/videos.xml?channel_id=UCLKPca3kwwd-B59HNr-_lvA
+    default_author: AI Engineer
+    category_hint: AI & Agents
+
+  - name: Latent Space (YouTube)
+    type: youtube
+    url: https://www.youtube.com/feeds/videos.xml?channel_id=UCxBcwypKK-W3GHd_RZ9FZrQ
+    default_author: swyx & Alessio
+    category_hint: AI & Agents
+
+  - name: Anthropic (YouTube)
+    type: youtube
+    url: https://www.youtube.com/feeds/videos.xml?channel_id=UCrDwWp7EBBv4NwvScIpBDOA
+    default_author: Anthropic
+    category_hint: AI & Agents
+
+  - name: Google DeepMind (YouTube)
+    type: youtube
+    url: https://www.youtube.com/feeds/videos.xml?channel_id=UCP7jMXSY2xbc3KCAE0MHQ-A
+    default_author: Google DeepMind
+    category_hint: AI & Agents
+
+  # --- X.com via Official X API v2 (auto-skipped until X_BEARER_TOKEN is set) ---
+  - name: X — Core AI & Finance Voices
+    type: x
+    handles:
+      - karpathy
+      - simonw
+      - swyx
+      - emollick
+      - natolambert
+      - dylan522p
+      - dwarkesh_sp
+      - hamelhusain
+      - chiphuyen
+      - bgurley
+      - altcap
+      - AswathDamodaran
+    min_likes: 50
+    min_text_len: 60
+    max_results: 50
+    category_hint: Mixed
+
+  - name: X — AI Agents & Infra Signal Search
+    type: x
+    query: '("agent evals" OR "agent harness" OR "inference economics" OR "AI capex" OR "datacenter power") -is:retweet -is:reply lang:en'
+    min_likes: 100
+    min_text_len: 80
+    max_results: 50
+    category_hint: Mixed

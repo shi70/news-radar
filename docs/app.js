@@ -913,14 +913,28 @@ function renderRubricView() {
             </tr>
           </thead>
           <tbody>
-            ${sources.map(s => `
-              <tr>
-                <td><a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer"><strong>${esc(s.name)}</strong> ↗</a></td>
-                <td class="mono">${esc(s.type || "rss")}${s.min_score ? ` (>${s.min_score})` : ""}</td>
-                <td>${esc(s.default_author || "—")}</td>
-                <td>${esc(s.category_hint || "Mixed")}</td>
-              </tr>
-            `).join("")}
+            ${sources.map(s => {
+              const typeLabel =
+                s.type === "hackernews"
+                  ? `hackernews (>${s.min_score || 100})`
+                  : s.type === "x"
+                  ? `x API v2 (≥${s.min_likes || 0} likes)`
+                  : s.type || "rss";
+              const detail =
+                s.default_author ||
+                (Array.isArray(s.handles) ? `${s.handles.length} handles` : s.list_id ? `list:${s.list_id}` : s.query ? "topic search" : "—");
+              const linkCell = s.url
+                ? `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer"><strong>${esc(s.name)}</strong> ↗</a>`
+                : `<strong>${esc(s.name)}</strong>`;
+              return `
+                <tr>
+                  <td>${linkCell}</td>
+                  <td class="mono">${esc(typeLabel)}</td>
+                  <td>${esc(detail)}</td>
+                  <td>${esc(s.category_hint || "Mixed")}</td>
+                </tr>
+              `;
+            }).join("")}
           </tbody>
         </table>
       </div>

@@ -356,12 +356,188 @@ def _fetch_rss_source(
     return candidates
 
 
+def _batch_x_handle_queries(handles: list[str], max_query_len: int = 480) -> list[str]:
+    """Pack X handles into `(from:a OR from:b ...) -is:retweet -is:reply` queries under 512 chars."""
+    clean = [h.strip().lstrip("@") for h in handles if h and h.strip()]
+    suffix = ") -is:retweet -is:reply"
+    prefix = "("
+    queries: list[str] = []
+    current: list[str] = []
+
+    for handle in clean:
+        term = f"from:{handle}"
+        candidate = prefix + " OR ".join(current + [term]) + suffix
+        if current and len(candidate) > max_query_len:
+            queries.append(prefix + " OR ".join(current) + suffix)
+            current = [term]
+        else:
+            current.append(term)
+    if current:
+        queries.append(prefix + " OR ".join(current) + suffix)
+    return queries
+
+
+def _parse_x_tweets(
+    payload: dict[str, Any],
+    source_cfg: dict[str, Any],
+    cutoff: datetime,
+) -> list[Candidate]:
+    name = str(source_cfg.get("name") or "X")
+    category_hint = str(source_cfg.get("category_hint", "Mixed"))
+    min_likes = int(source_cfg.get("min_likes", 0))
+    min_bookmarks = int(source_cfg.get("min_bookmarks", 0))
+    min_text_len = int(source_cfg.get("min_text_len", 40))
+
+    users_by_id: dict[str, dict[str, Any]] = {}
+    for u in (payload.get("includes") or {}).get("users") or []:
+        if isinstance(u, dict) and u.get("id"):
+            users_by_id[str(u["id"])] = u
+
+    candidates: list[Candidate] = []
+    for tweet in payload.get("data") or []:
+        if not isinstance(tweet, dict):
+            continue
+        created_raw = str(tweet.get("created_at") or "")
+        try:
+            published_at = datetime.fromisoformat(created_raw.replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if published_at < cutoff:
+            continue
+
+        metrics = tweet.get("public_metrics") or {}
+        likes = int(metrics.get("like_count") or 0)
+        bookmarks = int(metrics.get("bookmark_count") or 0)
+        retweets = int(metrics.get("retweet_count") or 0)
+        replies = int(metrics.get("reply_count") or 0)
+        if likes < min_likes or bookmarks < min_bookmarks:
+            continue
+
+        note_tweet = tweet.get("note_tweet") or {}
+        full_text = str(note_tweet.get("text") or tweet.get("text") or "").strip()
+
+        # Expand t.co links using entities.urls for readable summaries and linked references.
+        expanded_links: list[str] = []
+        url_entities = (
+            (note_tweet.get("entities") or {}).get("urls")
+            or (tweet.get("entities") or {}).get("urls")
+            or []
+        )
+        for u_ent in url_entities:
+            if not isinstance(u_ent, dict):
+                continue
+            short_u = str(u_ent.get("url") or "")
+            exp_u = str(u_ent.get("expanded_url") or "")
+            if short_u and exp_u:
+                full_text = full_text.replace(short_u, exp_u)
+                if "x.com/" not in exp_u and "twitter.com/" not in exp_u and "pic.twitter.com" not in exp_u:
+                    expanded_links.append(exp_u)
+
+        clean_text = " ".join(html.unescape(full_text).split())
+        if len(clean_text) < min_text_len:
+            continue
+
+        user = users_by_id.get(str(tweet.get("author_id") or ""), {})
+        username = str(user.get("username") or "").strip()
+        display_name = str(user.get("name") or "").strip()
+        if display_name and username:
+            author = f"{display_name} (@{username})"
+        elif username:
+            author = f"@{username}"
+        else:
+            author = str(source_cfg.get("default_author") or "X Author")
+
+        tweet_id = str(tweet.get("id") or "").strip()
+        if not tweet_id:
+            continue
+        tweet_url = (
+            f"https://x.com/{username}/status/{tweet_id}"
+            if username
+            else f"https://x.com/i/web/status/{tweet_id}"
+        )
+
+        # Build crisp title from opening sentence/clause without raw trailing URLs.
+        title_text = re.sub(r"https?://\S+", "", clean_text).strip()
+        first_sentence = re.split(r"(?<=[.!?])\s+|\n", title_text, maxsplit=1)[0].strip()
+        title = (first_sentence or title_text or f"Post by {author}")[:130].rstrip()
+        if len(title) == 130:
+            title += "…"
+
+        summary = (
+            f"X metrics: {likes} likes, {bookmarks} bookmarks, {retweets} RTs, {replies} replies. "
+            f"{clean_text[:420]}"
+        )
+        if expanded_links:
+            summary += f" Links: {', '.join(expanded_links[:2])}"
+
+        candidates.append(
+            Candidate(
+                title=title,
+                url=tweet_url,
+                normalized_url=normalize_url(tweet_url),
+                author=author,
+                source=name,
+                published_at=published_at,
+                summary=summary,
+                category_hint=category_hint,
+            )
+        )
+    return candidates
+
+
+def _fetch_x_source(
+    client: httpx.Client, source_cfg: dict[str, Any], cutoff: datetime, bearer_token: str
+) -> list[Candidate]:
+    api_base = os.environ.get("X_API_BASE", "https://api.x.com/2").rstrip("/")
+    max_results = max(10, min(100, int(source_cfg.get("max_results", 50))))
+    common_params = {
+        "tweet.fields": "created_at,public_metrics,author_id,entities,note_tweet",
+        "expansions": "author_id",
+        "user.fields": "name,username",
+        "max_results": str(max_results),
+    }
+    headers = {"Authorization": f"Bearer {bearer_token}"}
+
+    # X /tweets/search/recent only accepts start_time within the last 7 days.
+    min_recent_start = datetime.now(tz=timezone.utc) - timedelta(days=6, hours=23, minutes=50)
+    effective_start = max(cutoff, min_recent_start)
+    start_iso = effective_start.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    candidates: list[Candidate] = []
+    list_id = str(source_cfg.get("list_id") or "").strip()
+    if list_id:
+        resp = client.get(
+            f"{api_base}/lists/{list_id}/tweets",
+            headers=headers,
+            params=common_params,
+        )
+        resp.raise_for_status()
+        candidates.extend(_parse_x_tweets(resp.json(), source_cfg, cutoff))
+        return candidates
+
+    queries: list[str] = []
+    if source_cfg.get("query"):
+        queries.append(str(source_cfg["query"]).strip())
+    elif source_cfg.get("handles"):
+        queries.extend(_batch_x_handle_queries(list(source_cfg["handles"])))
+    else:
+        raise ValueError(f"X source '{source_cfg.get('name')}' requires 'handles', 'list_id', or 'query'.")
+
+    for q in queries:
+        params = {**common_params, "query": q, "start_time": start_iso}
+        resp = client.get(f"{api_base}/tweets/search/recent", headers=headers, params=params)
+        resp.raise_for_status()
+        candidates.extend(_parse_x_tweets(resp.json(), source_cfg, cutoff))
+    return candidates
+
+
 def fetch_all_candidates(
     sources: list[dict[str, Any]], hours: int
 ) -> tuple[list[Candidate], dict[str, int]]:
     cutoff = datetime.now(tz=timezone.utc) - timedelta(hours=hours)
     all_candidates: list[Candidate] = []
     stats: dict[str, int] = {}
+    x_bearer = (os.environ.get("X_BEARER_TOKEN") or "").strip()
 
     headers = {
         "User-Agent": USER_AGENT,
@@ -376,6 +552,11 @@ def fetch_all_candidates(
                     items = _fetch_hn_source(client, src, cutoff)
                 elif src_type in ("rss", "atom", "youtube"):
                     items = _fetch_rss_source(client, src, cutoff)
+                elif src_type == "x":
+                    if not x_bearer:
+                        stats[src_name] = -2
+                        continue
+                    items = _fetch_x_source(client, src, cutoff, x_bearer)
                 else:
                     print(f"[warn] unsupported source type '{src_type}' for {src_name}", file=sys.stderr)
                     continue
@@ -383,7 +564,7 @@ def fetch_all_candidates(
                 all_candidates.extend(items)
             except Exception as exc:
                 stats[src_name] = -1
-                print(f"[warn] failed fetching {src_name} ({src.get('url')}): {exc}", file=sys.stderr)
+                print(f"[warn] failed fetching {src_name} ({src.get('url') or src_type}): {exc}", file=sys.stderr)
 
     return all_candidates, stats
 
@@ -1061,7 +1242,12 @@ def cmd_run(args: argparse.Namespace) -> int:
     print(f"Fetching {len(sources)} sources (window: last {args.hours}h)...", file=sys.stderr)
     all_candidates, stats = fetch_all_candidates(sources, hours=args.hours)
     for src_name, count in stats.items():
-        status = f"{count} items" if count >= 0 else "FAILED"
+        if count >= 0:
+            status = f"{count} items"
+        elif count == -2:
+            status = "skipped (X_BEARER_TOKEN not set)"
+        else:
+            status = "FAILED"
         print(f"  - {src_name}: {status}", file=sys.stderr)
 
     fresh = dedupe_and_cap_candidates(

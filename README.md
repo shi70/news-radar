@@ -56,6 +56,7 @@ Set these in **GitHub Repository Settings → Secrets and variables → Actions*
 | Kind | Name | Required | Purpose |
 | --- | --- | --- | --- |
 | Secret | `GEMINI_API_KEY` | Yes | Gemini API key for `gemini-4-neon` structured reranking and calibration |
+| Secret | `X_BEARER_TOKEN` | Optional | Official X API v2 Bearer Token to fetch curated handles, X Lists, and filtered searches (`type: x` sources auto-skip if unset) |
 | Secret | `TELEGRAM_BOT_TOKEN` | Optional | Bot token from `@BotFather` to push daily digests to Telegram |
 | Secret | `TELEGRAM_CHAT_ID` | Optional | Target chat/channel ID (Telegram delivery runs only when both secrets are set) |
 | Variable | `GEMINI_MODEL` | Optional | Override default model (default: `gemini-4-neon`) |
