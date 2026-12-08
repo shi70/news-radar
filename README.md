@@ -61,11 +61,9 @@ Set these in **GitHub Repository Settings → Secrets and variables → Actions*
 | Variable | `GEMINI_MODEL` | Optional | Override default model (default: `gemini-4-neon`) |
 | Variable | `GEMINI_THINKING_LEVEL` | Optional | Override thinking depth: `LOW`, `MEDIUM` (default), `HIGH`, `XHIGH` |
 
-### Enabling the Daily Schedule (12:50 PM ET)
+### Daily Schedule (12:50 PM ET)
 
-The workflow [`.github/workflows/daily-digest.yml`](.github/workflows/daily-digest.yml) starts in **manual-only** (`workflow_dispatch`) mode so you can verify secrets first via **Actions → Daily Discovery Radar → Run workflow**.
-
-When ready for automatic daily runs, uncomment the `schedule` block in `.github/workflows/daily-digest.yml`:
+The workflow [`.github/workflows/daily-digest.yml`](.github/workflows/daily-digest.yml) runs automatically every day at **12:50 PM EST** (`50 17 * * *`, plus manual `workflow_dispatch` anytime):
 - `50 17 * * *` = 12:50 PM EST (UTC-5, Nov–Mar)
 - `50 16 * * *` = 12:50 PM EDT (UTC-4, Mar–Nov)
 
