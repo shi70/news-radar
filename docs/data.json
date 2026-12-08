@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-08T20:28:55Z",
+  "generated_at": "2026-12-08T20:47:38Z",
   "repo": "shi70/news-radar",
   "stats": {
     "total_digests": 1,
@@ -236,6 +236,69 @@
       "category_hint": "AI & Agents"
     },
     {
+      "name": "Dwarkesh Podcast",
+      "type": "rss",
+      "url": "https://dwarkesh.com/feed",
+      "default_author": "Dwarkesh Patel",
+      "category_hint": "AI & Agents"
+    },
+    {
+      "name": "Ahead of AI",
+      "type": "rss",
+      "url": "https://magazine.sebastianraschka.com/feed",
+      "default_author": "Sebastian Raschka",
+      "category_hint": "AI & Agents"
+    },
+    {
+      "name": "Eugene Yan",
+      "type": "rss",
+      "url": "https://eugeneyan.com/rss/",
+      "default_author": "Eugene Yan",
+      "category_hint": "AI & Agents"
+    },
+    {
+      "name": "Hamel Husain",
+      "type": "rss",
+      "url": "https://hamel.dev/index.xml",
+      "default_author": "Hamel Husain",
+      "category_hint": "AI & Agents"
+    },
+    {
+      "name": "Chip Huyen",
+      "type": "rss",
+      "url": "https://huyenchip.com/feed.xml",
+      "default_author": "Chip Huyen",
+      "category_hint": "AI & Agents"
+    },
+    {
+      "name": "Lil'Log",
+      "type": "rss",
+      "url": "https://lilianweng.github.io/index.xml",
+      "default_author": "Lilian Weng",
+      "category_hint": "AI & Agents"
+    },
+    {
+      "name": "Import AI",
+      "type": "rss",
+      "url": "https://importai.substack.com/feed",
+      "default_author": "Jack Clark",
+      "category_hint": "AI & Agents"
+    },
+    {
+      "name": "Epoch AI",
+      "type": "rss",
+      "url": "https://epoch.ai/atom.xml",
+      "default_author": "Epoch AI",
+      "category_hint": "AI & Agents"
+    },
+    {
+      "name": "Hugging Face Blog",
+      "type": "rss",
+      "url": "https://huggingface.co/blog/feed.xml",
+      "default_author": "Hugging Face",
+      "category_hint": "AI & Agents"
+    },
+    {
       "name": "SemiAnalysis",
       "type": "rss",
       "url": "https://semianalysis.com/feed",
@@ -250,11 +313,25 @@
       "category_hint": "AI Infra & Finance"
     },
     {
-      "name": "Dwarkesh Podcast",
+      "name": "Fabricated Knowledge",
       "type": "rss",
-      "url": "https://dwarkesh.com/feed",
-      "default_author": "Dwarkesh Patel",
-      "category_hint": "AI & Agents"
+      "url": "https://www.fabricatedknowledge.com/feed",
+      "default_author": "Doug O'Laughlin",
+      "category_hint": "AI Infra & Finance"
+    },
+    {
+      "name": "Stratechery",
+      "type": "rss",
+      "url": "https://stratechery.com/feed/",
+      "default_author": "Ben Thompson",
+      "category_hint": "AI Infra & Finance"
+    },
+    {
+      "name": "Acquired Podcast",
+      "type": "rss",
+      "url": "https://feeds.transistor.fm/acquired",
+      "default_author": "Ben Gilbert & David Rosenthal",
+      "category_hint": "AI Infra & Finance"
     },
     {
       "name": "BG2 Pod (YouTube)",
@@ -299,35 +376,32 @@
       "category_hint": "AI & Agents"
     },
     {
-      "name": "X — Core AI & Finance Voices",
-      "type": "x",
-      "handles": [
-        "karpathy",
-        "simonw",
-        "swyx",
-        "emollick",
-        "natolambert",
-        "dylan522p",
-        "dwarkesh_sp",
-        "hamelhusain",
-        "chiphuyen",
-        "bgurley",
-        "altcap",
-        "AswathDamodaran"
-      ],
-      "min_likes": 50,
-      "min_text_len": 60,
-      "max_results": 50,
-      "category_hint": "Mixed"
+      "name": "No Priors (YouTube)",
+      "type": "youtube",
+      "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCSI7h9hydQ40K5MJHnCrQvw",
+      "default_author": "Sarah Guo & Elad Gil",
+      "category_hint": "AI & Agents"
     },
     {
-      "name": "X — AI Agents & Infra Signal Search",
-      "type": "x",
-      "query": "(\"agent evals\" OR \"agent harness\" OR \"inference economics\" OR \"AI capex\" OR \"datacenter power\") -is:retweet -is:reply lang:en",
-      "min_likes": 100,
-      "min_text_len": 80,
-      "max_results": 50,
-      "category_hint": "Mixed"
+      "name": "Asianometry (YouTube)",
+      "type": "youtube",
+      "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UC1LpsuAUaKoMzzJSEt5WImw",
+      "default_author": "Jon Yu / Asianometry",
+      "category_hint": "AI Infra & Finance"
+    },
+    {
+      "name": "Ben Felix (YouTube)",
+      "type": "youtube",
+      "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCDXTQ8nWmx_EhZ2v-kp7QxA",
+      "default_author": "Ben Felix",
+      "category_hint": "AI Infra & Finance"
+    },
+    {
+      "name": "Patrick Boyle (YouTube)",
+      "type": "youtube",
+      "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCASM0cgfkJxQ1ICmRilfHLw",
+      "default_author": "Patrick Boyle",
+      "category_hint": "AI Infra & Finance"
     }
   ],
   "taste_md": "# Taste Rubric\n\n> Evolving ranking rubric for the daily discovery radar.\n> Edit directly or review weekly proposals from `uv run python run_digest.py calibrate`.\n\n## Active Focus (80% Weight)\n\n1. **Frontier AI, Agent Workflows, Evals & Impact on Work/Life**\n   - Model capabilities, reasoning/agent architectures, tool use, eval methodology, reliability, and real-world deployment lessons.\n   - Second-order effects of AI on engineering, knowledge work, organizations, and personal leverage.\n2. **AI Infrastructure Economics, Investing & Financial Literacy**\n   - Compute supply chains, semiconductors, power/datacenter bottlenecks, capex vs. unit economics, and capital allocation.\n   - Valuation frameworks, corporate finance, primary filings, and durable investing mental models.\n\n## Wild Card Allocation (20% Weight — 2 Slots/Day)\n\n- Reserve **2 of the 10 slots** for standout pieces from adjacent or contrarian domains (e.g., systems engineering, energy, macro/history, biotech, decision science, or a sharp counter-consensus critique of mainstream AI narratives).\n- Wild cards still must meet the High-Signal Markers; never pick filler just to fill a slot.\n\n## High-Signal Markers (Strong Boost)\n\n- **First-principles reasoning**: derives conclusions from fundamentals rather than consensus repetition.\n- **Primary data, benchmarks, or filings**: cites measurements, experiments, financial statements, or original research.\n- **Builders sharing real numbers and trade-offs**: latency, cost, failure modes, production architecture, or post-mortems.\n- **Evergreen mental models**: insights that will still be worth re-reading in 12 months.\n- **New voices worth following**: independent practitioners, researchers, or analysts with distinct signal (**always extract the author/creator name**).\n\n## Hard Penalties (Strong Demotion / Exclude)\n\n- Recycled news recaps or aggregator rewrites that add no original analysis.\n- Listicles (\"10 tools to...\", \"Top 7 prompts...\").\n- Engagement bait, clickbait framing, or breathless hype.\n- Outrage, culture-war commentary, or personality drama.\n- Intraday price noise, short-term ticker chatter, or reactionary market headlines.\n\n## Output Contract\n\n- **Hard cap**: at most **10 items per day** (target: **8 high-alignment + 2 wild cards**).\n- **Required fields per item**:\n  1. **Title**\n  2. **Author / Source** (always extract the specific human author/creator name when available, alongside the publication/feed)\n  3. **URL** (exact canonical candidate URL — never fabricated)\n  4. **Score** (`1`–`10` integer)\n  5. **Category** (e.g., `AI & Agents`, `AI Infra & Finance`, `Wild Card`)\n  6. **Why it passed** (1 crisp sentence tying the item to the rubric above)\n"

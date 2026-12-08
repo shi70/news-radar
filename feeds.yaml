@@ -1,7 +1,8 @@
-# Seeded sources for news-radar (Hacker News, RSS/Atom, YouTube Atom, and X API v2).
+# Seeded long-form sources for news-radar (articles, research essays, podcasts, YouTube deep dives, and HN).
+# Zero API keys required; all feeds verified HTTP 200.
 
 sources:
-  # --- Hacker News ---
+  # --- Hacker News (score > 100) ---
   - name: Hacker News
     type: hackernews
     url: https://hacker-news.firebaseio.com/v0/topstories.json
@@ -9,7 +10,7 @@ sources:
     max_scan: 120
     category_hint: Mixed
 
-  # --- Newsletters, Blogs & Podcasts (RSS/Atom) ---
+  # --- Frontier AI, Agents & Evals (Long-Form Blogs, Essays & Podcasts) ---
   - name: Interconnects
     type: rss
     url: https://www.interconnects.ai/feed
@@ -28,6 +29,61 @@ sources:
     default_author: Ethan Mollick
     category_hint: AI & Agents
 
+  - name: Dwarkesh Podcast
+    type: rss
+    url: https://dwarkesh.com/feed
+    default_author: Dwarkesh Patel
+    category_hint: AI & Agents
+
+  - name: Ahead of AI
+    type: rss
+    url: https://magazine.sebastianraschka.com/feed
+    default_author: Sebastian Raschka
+    category_hint: AI & Agents
+
+  - name: Eugene Yan
+    type: rss
+    url: https://eugeneyan.com/rss/
+    default_author: Eugene Yan
+    category_hint: AI & Agents
+
+  - name: Hamel Husain
+    type: rss
+    url: https://hamel.dev/index.xml
+    default_author: Hamel Husain
+    category_hint: AI & Agents
+
+  - name: Chip Huyen
+    type: rss
+    url: https://huyenchip.com/feed.xml
+    default_author: Chip Huyen
+    category_hint: AI & Agents
+
+  - name: Lil'Log
+    type: rss
+    url: https://lilianweng.github.io/index.xml
+    default_author: Lilian Weng
+    category_hint: AI & Agents
+
+  - name: Import AI
+    type: rss
+    url: https://importai.substack.com/feed
+    default_author: Jack Clark
+    category_hint: AI & Agents
+
+  - name: Epoch AI
+    type: rss
+    url: https://epoch.ai/atom.xml
+    default_author: Epoch AI
+    category_hint: AI & Agents
+
+  - name: Hugging Face Blog
+    type: rss
+    url: https://huggingface.co/blog/feed.xml
+    default_author: Hugging Face
+    category_hint: AI & Agents
+
+  # --- AI Infra Economics, Semiconductors & Investing (Long-Form) ---
   - name: SemiAnalysis
     type: rss
     url: https://semianalysis.com/feed
@@ -40,13 +96,25 @@ sources:
     default_author: Aswath Damodaran
     category_hint: AI Infra & Finance
 
-  - name: Dwarkesh Podcast
+  - name: Fabricated Knowledge
     type: rss
-    url: https://dwarkesh.com/feed
-    default_author: Dwarkesh Patel
-    category_hint: AI & Agents
+    url: https://www.fabricatedknowledge.com/feed
+    default_author: Doug O'Laughlin
+    category_hint: AI Infra & Finance
 
-  # --- YouTube Channels (Official Atom Feeds, zero API key needed) ---
+  - name: Stratechery
+    type: rss
+    url: https://stratechery.com/feed/
+    default_author: Ben Thompson
+    category_hint: AI Infra & Finance
+
+  - name: Acquired Podcast
+    type: rss
+    url: https://feeds.transistor.fm/acquired
+    default_author: Ben Gilbert & David Rosenthal
+    category_hint: AI Infra & Finance
+
+  # --- YouTube Long-Form Talks, Interviews & Deep Dives ---
   - name: BG2 Pod (YouTube)
     type: youtube
     url: https://www.youtube.com/feeds/videos.xml?channel_id=UC-yRDvpR99LUc5l7i7jLzew
@@ -83,31 +151,26 @@ sources:
     default_author: Google DeepMind
     category_hint: AI & Agents
 
-  # --- X.com via Official X API v2 (auto-skipped until X_BEARER_TOKEN is set) ---
-  - name: X — Core AI & Finance Voices
-    type: x
-    handles:
-      - karpathy
-      - simonw
-      - swyx
-      - emollick
-      - natolambert
-      - dylan522p
-      - dwarkesh_sp
-      - hamelhusain
-      - chiphuyen
-      - bgurley
-      - altcap
-      - AswathDamodaran
-    min_likes: 50
-    min_text_len: 60
-    max_results: 50
-    category_hint: Mixed
+  - name: No Priors (YouTube)
+    type: youtube
+    url: https://www.youtube.com/feeds/videos.xml?channel_id=UCSI7h9hydQ40K5MJHnCrQvw
+    default_author: Sarah Guo & Elad Gil
+    category_hint: AI & Agents
 
-  - name: X — AI Agents & Infra Signal Search
-    type: x
-    query: '("agent evals" OR "agent harness" OR "inference economics" OR "AI capex" OR "datacenter power") -is:retweet -is:reply lang:en'
-    min_likes: 100
-    min_text_len: 80
-    max_results: 50
-    category_hint: Mixed
+  - name: Asianometry (YouTube)
+    type: youtube
+    url: https://www.youtube.com/feeds/videos.xml?channel_id=UC1LpsuAUaKoMzzJSEt5WImw
+    default_author: Jon Yu / Asianometry
+    category_hint: AI Infra & Finance
+
+  - name: Ben Felix (YouTube)
+    type: youtube
+    url: https://www.youtube.com/feeds/videos.xml?channel_id=UCDXTQ8nWmx_EhZ2v-kp7QxA
+    default_author: Ben Felix
+    category_hint: AI Infra & Finance
+
+  - name: Patrick Boyle (YouTube)
+    type: youtube
+    url: https://www.youtube.com/feeds/videos.xml?channel_id=UCASM0cgfkJxQ1ICmRilfHLw
+    default_author: Patrick Boyle
+    category_hint: AI Infra & Finance
