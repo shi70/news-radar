@@ -44,7 +44,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
 
@@ -52,12 +52,19 @@ jobs:
         run: uv sync --frozen --no-dev
 
       - name: Clip link into taste memory and evening queue
+        env:
+          INPUT_URL: ${{ inputs.url }}
+          INPUT_TITLE: ${{ inputs.title }}
+          INPUT_AUTHOR: ${{ inputs.author }}
+          INPUT_CATEGORY: ${{ inputs.category || 'AI & Agents' }}
+          INPUT_NOTE: ${{ inputs.note }}
+          INPUT_ADD_TO_QUEUE: ${{ inputs.add_to_queue }}
         run: |
-          ARGS=(clip --url "${{ inputs.url }}" --category "${{ inputs.category || 'AI & Agents' }}")
-          if [ -n "${{ inputs.title }}" ]; then ARGS+=(--title "${{ inputs.title }}"); fi
-          if [ -n "${{ inputs.author }}" ]; then ARGS+=(--author "${{ inputs.author }}"); fi
-          if [ -n "${{ inputs.note }}" ]; then ARGS+=(--note "${{ inputs.note }}"); fi
-          if [ "${{ inputs.add_to_queue }}" != "true" ]; then ARGS+=(--no-queue); fi
+          ARGS=(clip --url "$INPUT_URL" --category "$INPUT_CATEGORY")
+          if [ -n "$INPUT_TITLE" ]; then ARGS+=(--title "$INPUT_TITLE"); fi
+          if [ -n "$INPUT_AUTHOR" ]; then ARGS+=(--author "$INPUT_AUTHOR"); fi
+          if [ -n "$INPUT_NOTE" ]; then ARGS+=(--note "$INPUT_NOTE"); fi
+          if [ "$INPUT_ADD_TO_QUEUE" != "true" ]; then ARGS+=(--no-queue); fi
           uv run --no-dev python run_digest.py "${ARGS[@]}"
           uv run --no-dev python run_digest.py build-ui
 

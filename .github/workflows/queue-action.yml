@@ -43,7 +43,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
 
@@ -51,23 +51,30 @@ jobs:
         run: uv sync --frozen --no-dev
 
       - name: Execute evening queue action
+        env:
+          INPUT_ACTION: ${{ inputs.action }}
+          INPUT_DATE: ${{ inputs.date }}
+          INPUT_RANKS: ${{ inputs.ranks }}
+          INPUT_ITEM_ID: ${{ inputs.item_id }}
+          INPUT_TAKEAWAY: ${{ inputs.takeaway }}
         run: |
-          ACTION="${{ inputs.action }}"
-          if [ "$ACTION" = "promote" ]; then
+          if [ "$INPUT_ACTION" = "promote" ]; then
             ARGS=(queue promote)
-            if [ -n "${{ inputs.date }}" ]; then ARGS+=(--date "${{ inputs.date }}"); fi
-            if [ -n "${{ inputs.ranks }}" ]; then ARGS+=(--ranks "${{ inputs.ranks }}"); fi
+            if [ -n "$INPUT_DATE" ]; then ARGS+=(--date "$INPUT_DATE"); fi
+            if [ -n "$INPUT_RANKS" ]; then ARGS+=(--ranks "$INPUT_RANKS"); fi
             uv run --no-dev python run_digest.py "${ARGS[@]}"
-          elif [ "$ACTION" = "done" ]; then
-            ARGS=(queue done "${{ inputs.item_id }}")
-            if [ -n "${{ inputs.takeaway }}" ]; then ARGS+=(--takeaway "${{ inputs.takeaway }}"); fi
+          elif [ "$INPUT_ACTION" = "done" ]; then
+            ARGS=(queue done "$INPUT_ITEM_ID")
+            if [ -n "$INPUT_TAKEAWAY" ]; then ARGS+=(--takeaway "$INPUT_TAKEAWAY"); fi
             uv run --no-dev python run_digest.py "${ARGS[@]}"
-          elif [ "$ACTION" = "remove" ]; then
-            uv run --no-dev python run_digest.py queue remove "${{ inputs.item_id }}"
+          elif [ "$INPUT_ACTION" = "remove" ]; then
+            uv run --no-dev python run_digest.py queue remove "$INPUT_ITEM_ID"
           fi
           uv run --no-dev python run_digest.py build-ui
 
       - name: Commit updated evening queue and taste memory
+        env:
+          INPUT_ACTION: ${{ inputs.action }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -76,5 +83,5 @@ jobs:
             echo "No queue changes to commit."
             exit 0
           fi
-          git commit -m "chore(queue): ${ACTION} evening learning item"
+          git commit -m "chore(queue): ${INPUT_ACTION} evening learning item"
           git push

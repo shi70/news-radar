@@ -29,7 +29,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
 
@@ -37,18 +37,24 @@ jobs:
         run: uv sync --frozen --no-dev
 
       - name: Log ratings and rebuild UI data
+        env:
+          INPUT_DATE: ${{ inputs.date }}
+          INPUT_RATINGS: ${{ inputs.ratings }}
+          INPUT_QUEUE_LIKED: ${{ inputs.queue_liked }}
         run: |
-          ARGS=(rate --ratings "${{ inputs.ratings }}")
-          if [ -n "${{ inputs.date }}" ]; then
-            ARGS+=(--date "${{ inputs.date }}")
+          ARGS=(rate --ratings "$INPUT_RATINGS")
+          if [ -n "$INPUT_DATE" ]; then
+            ARGS+=(--date "$INPUT_DATE")
           fi
-          if [ "${{ inputs.queue_liked }}" = "true" ]; then
+          if [ "$INPUT_QUEUE_LIKED" = "true" ]; then
             ARGS+=(--queue-liked)
           fi
           uv run --no-dev python run_digest.py "${ARGS[@]}"
           uv run --no-dev python run_digest.py build-ui
 
       - name: Commit updated feedback, people, queue, feeds, and UI data
+        env:
+          DATE_TAG: ${{ inputs.date || 'latest' }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -57,6 +63,5 @@ jobs:
             echo "No feedback changes to commit."
             exit 0
           fi
-          DATE_TAG="${{ inputs.date || 'latest' }}"
           git commit -m "chore(feedback): log ratings (${DATE_TAG})"
           git push

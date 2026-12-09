@@ -128,9 +128,143 @@ function showToast(text, isError = false) {
   }, 5500);
 }
 
-async function dispatchGitHubWorkflow(workflowFile, inputs) {
+const PENDING_CLIPS_KEY = "news_radar_pending_clips";
+const PENDING_CLIP_TTL_MS = 10 * 60 * 1000;
+
+function loadPendingClips() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PENDING_CLIPS_KEY) || "[]");
+    if (!Array.isArray(raw)) return [];
+    const now = Date.now();
+    const fresh = raw.filter(c => c && c.url && now - (c.createdAt || 0) < PENDING_CLIP_TTL_MS);
+    if (fresh.length !== raw.length) {
+      localStorage.setItem(PENDING_CLIPS_KEY, JSON.stringify(fresh));
+    }
+    return fresh;
+  } catch {
+    return [];
+  }
+}
+
+function savePendingClip(clip) {
+  const list = loadPendingClips().filter(c => c.url !== clip.url);
+  list.unshift({ ...clip, createdAt: Date.now() });
+  try {
+    localStorage.setItem(PENDING_CLIPS_KEY, JSON.stringify(list.slice(0, 20)));
+  } catch {}
+}
+
+function removePendingClipByUrl(url) {
+  const list = loadPendingClips().filter(c => c.url !== url);
+  try {
+    localStorage.setItem(PENDING_CLIPS_KEY, JSON.stringify(list));
+  } catch {}
+}
+
+function mergePendingClipsIntoData(data) {
+  if (!data || appState.localApi) return data;
+  const pending = loadPendingClips();
+  if (!pending.length) return data;
+  data.clips = data.clips || [];
+  data.queue = data.queue || { active: [], completed: [] };
+  data.stats = data.stats || {};
+
+  const knownClipUrls = new Set(data.clips.map(c => c.url));
+  const knownQueueUrls = new Set([
+    ...(data.queue.active || []).map(q => q.url),
+    ...(data.queue.completed || []).map(q => q.url)
+  ]);
+
+  const stillPending = [];
+  for (const p of pending) {
+    const syncedClip = knownClipUrls.has(p.url);
+    const syncedQueue = !p.add_to_queue || knownQueueUrls.has(p.url);
+    if (syncedClip && syncedQueue) {
+      continue; // Already persisted in data.json!
+    }
+    stillPending.push(p);
+    if (!syncedClip) {
+      data.clips.unshift({
+        id: p.id,
+        timestamp: p.timestamp,
+        date: p.date,
+        title: p.title,
+        url: p.url,
+        author: p.author,
+        source: p.source,
+        category: p.category,
+        note: p.note || "Syncing via GitHub Action…"
+      });
+      data.stats.manual_clips = (data.stats.manual_clips || 0) + 1;
+    }
+    if (p.add_to_queue && !knownQueueUrls.has(p.url)) {
+      data.queue.active.unshift({
+        id: p.id,
+        title: p.title,
+        url: p.url,
+        author: p.author,
+        source: p.source,
+        category: p.category,
+        origin: "manual_clip",
+        digest_date: p.date,
+        note: p.note || "Syncing via GitHub Action…",
+        why_it_passed: "",
+        takeaway: ""
+      });
+    }
+  }
+  try {
+    localStorage.setItem(PENDING_CLIPS_KEY, JSON.stringify(stillPending));
+  } catch {}
+  return data;
+}
+
+async function watchGitHubWorkflowRun(workflowFile, dispatchedAtMs, onFailUrl = null) {
+  const { repo, token } = getGhSettings();
+  if (!token || appState.localApi) return;
+  const delays = [8000, 16000, 26000, 40000, 58000];
+  let finished = false;
+  for (const delay of delays) {
+    setTimeout(async () => {
+      if (finished) return;
+      try {
+        const resp = await fetch(
+          `https://api.github.com/repos/${repo}/actions/workflows/${workflowFile}/runs?per_page=3`,
+          {
+            headers: {
+              Accept: "application/vnd.github+json",
+              Authorization: `Bearer ${token}`,
+              "X-GitHub-Api-Version": "2022-11-28"
+            },
+            cache: "no-store"
+          }
+        );
+        if (!resp.ok) return;
+        const body = await resp.json();
+        const run = (body.workflow_runs || []).find(
+          r => new Date(r.created_at).getTime() >= dispatchedAtMs - 15000
+        );
+        if (!run || run.status !== "completed") return;
+        finished = true;
+        if (run.conclusion === "success") {
+          showToast(`Synced via ${workflowFile}! Refreshing page data…`);
+          scheduleStaticRefresh([5000, 20000, 45000]);
+        } else {
+          if (onFailUrl) removePendingClipByUrl(onFailUrl);
+          showToast(
+            `GitHub Action ${workflowFile} ended with "${run.conclusion}" — check ${repo} Actions tab.`,
+            true
+          );
+        }
+      } catch {}
+    }, delay);
+  }
+}
+
+async function dispatchGitHubWorkflow(workflowFile, inputs, onFailUrl = null) {
   const { repo, token } = getGhSettings();
   if (!token) throw new Error("No GitHub token configured in GitHub sync settings.");
+  const dispatchedAtMs = Date.now();
   const resp = await fetch(
     `https://api.github.com/repos/${repo}/actions/workflows/${workflowFile}/dispatches`,
     {
@@ -159,17 +293,18 @@ async function dispatchGitHubWorkflow(workflowFile, inputs) {
     }
     throw new Error(`GitHub ${resp.status}: ${msg}`);
   }
+  watchGitHubWorkflowRun(workflowFile, dispatchedAtMs, onFailUrl);
   scheduleStaticRefresh();
 }
 
-function scheduleStaticRefresh() {
+function scheduleStaticRefresh(delays = [25000, 55000, 90000]) {
   if (appState.localApi) return;
-  [25000, 60000].forEach(delay => {
+  delays.forEach(delay => {
     setTimeout(async () => {
       try {
         const resp = await fetch(`./data.json?t=${Date.now()}`, { cache: "no-store" });
         if (resp.ok) {
-          appState.data = await resp.json();
+          appState.data = mergePendingClipsIntoData(await resp.json());
           render();
         }
       } catch {}
@@ -1166,48 +1301,35 @@ function bindGlobalEvents() {
       submitClipBtn.textContent = "Dispatching…";
       setClipStatus("Triggering clip-link.yml on GitHub Actions…");
       try {
-        await dispatchGitHubWorkflow("clip-link.yml", {
-          url: payload.url,
-          title: payload.title,
-          author: payload.author,
-          category: payload.category,
-          note: payload.note,
-          add_to_queue: payload.add_to_queue ? "true" : "false"
-        });
-        // Optimistically add the link so it appears immediately in Evening Session & Taste & Feeds.
+        await dispatchGitHubWorkflow(
+          "clip-link.yml",
+          {
+            url: payload.url,
+            title: payload.title,
+            author: payload.author,
+            category: payload.category,
+            note: payload.note,
+            add_to_queue: payload.add_to_queue ? "true" : "false"
+          },
+          payload.url
+        );
+        // Persist optimistically in localStorage so refreshing during GitHub Pages deploy (~30-60s) keeps it visible.
         const host = getHost(payload.url);
-        const optTitle = payload.title || host;
-        const optAuthor = payload.author || host;
         const nowIso = new Date().toISOString();
-        const optId = `sync-${Date.now().toString(36)}`;
-        appState.data.clips = appState.data.clips || [];
-        appState.data.clips.unshift({
-          id: optId,
+        savePendingClip({
+          id: `sync-${Date.now().toString(36)}`,
           timestamp: nowIso,
           date: nowIso.slice(0, 10),
-          title: optTitle,
+          title: payload.title || host,
           url: payload.url,
-          author: optAuthor,
+          author: payload.author || host,
           source: host,
           category: payload.category,
-          note: payload.note || "Syncing via GitHub Action…"
+          note: payload.note,
+          add_to_queue: payload.add_to_queue
         });
-        appState.data.stats.manual_clips = (appState.data.stats.manual_clips || 0) + 1;
+        mergePendingClipsIntoData(appState.data);
         if (payload.add_to_queue) {
-          appState.data.queue = appState.data.queue || { active: [], completed: [] };
-          appState.data.queue.active.unshift({
-            id: optId,
-            title: optTitle,
-            url: payload.url,
-            author: optAuthor,
-            source: host,
-            category: payload.category,
-            origin: "manual_clip",
-            digest_date: nowIso.slice(0, 10),
-            note: payload.note || "Syncing via GitHub Action…",
-            why_it_passed: "",
-            takeaway: ""
-          });
           appState.view = "evening";
         }
         clipUrl.value = "";
@@ -1215,7 +1337,7 @@ function bindGlobalEvents() {
         clipAuthor.value = "";
         clipNote.value = "";
         clipModal.hidden = true;
-        showToast("Clipped! GitHub Action is committing to main (~30s for Pages refresh).");
+        showToast("Clipped! GitHub Action is committing to main (~30-45s for Pages refresh).");
         render();
       } catch (err) {
         setClipStatus(err.message, true);
@@ -1367,8 +1489,8 @@ async function bootstrap() {
     try {
       const staticResp = await fetch(`./data.json?t=${Date.now()}`, { cache: "no-store" });
       if (!staticResp.ok) throw new Error(`HTTP ${staticResp.status}`);
-      appState.data = await staticResp.json();
       appState.localApi = false;
+      appState.data = mergePendingClipsIntoData(await staticResp.json());
     } catch (err) {
       document.getElementById("main-content").innerHTML = `
         <div class="empty-state">
