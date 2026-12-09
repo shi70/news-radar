@@ -915,6 +915,46 @@ h1 {
   color: var(--noise-text);
 }
 
+.global-toast {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  max-width: 420px;
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 0.84rem;
+  font-weight: 500;
+  box-shadow: var(--shadow-md);
+  z-index: 80;
+}
+
+.global-toast.error {
+  background: var(--noise);
+  color: #fff;
+}
+
+.global-toast[hidden] {
+  display: none;
+}
+
+.modal-alert {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--wildcard-bg);
+  color: var(--text);
+  font-size: 0.78rem;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid var(--border);
+}
+
+.modal-alert[hidden] {
+  display: none;
+}
+
 .clip-cta-btn {
   width: 100%;
   padding: 9px 12px;

@@ -112,12 +112,20 @@ function showToast(text, isError = false) {
     el.textContent = text;
     el.className = isError ? "toast error" : "toast";
   }
+  const globalEl = document.getElementById("global-toast");
+  if (globalEl) {
+    globalEl.textContent = text;
+    globalEl.className = isError ? "global-toast error" : "global-toast";
+    globalEl.hidden = !text;
+  }
   clearTimeout(showToast._timer);
   showToast._timer = setTimeout(() => {
     appState.toast = { text: "", error: false };
     const t = document.getElementById("toast-msg");
     if (t) t.textContent = "";
-  }, 4500);
+    const g = document.getElementById("global-toast");
+    if (g) g.hidden = true;
+  }, 5500);
 }
 
 async function dispatchGitHubWorkflow(workflowFile, inputs) {
@@ -130,6 +138,7 @@ async function dispatchGitHubWorkflow(workflowFile, inputs) {
       headers: {
         Accept: "application/vnd.github+json",
         Authorization: `Bearer ${token}`,
+        "X-GitHub-Api-Version": "2022-11-28",
         "Content-Type": "application/json"
       },
       body: JSON.stringify({ ref: "main", inputs })
@@ -137,8 +146,35 @@ async function dispatchGitHubWorkflow(workflowFile, inputs) {
   );
   if (!resp.ok) {
     const txt = await resp.text();
-    throw new Error(`GitHub ${resp.status}: ${txt.slice(0, 140)}`);
+    let msg = txt.slice(0, 180);
+    try {
+      const parsed = JSON.parse(txt);
+      if (parsed.message) msg = parsed.message;
+    } catch {}
+    if (resp.status === 401) {
+      throw new Error("GitHub 401: Invalid or expired PAT. Re-save your token in GitHub sync settings.");
+    }
+    if (resp.status === 403 || resp.status === 404) {
+      throw new Error(`GitHub ${resp.status} (${msg}): Ensure your PAT has access to ${repo} with Actions: Read and write.`);
+    }
+    throw new Error(`GitHub ${resp.status}: ${msg}`);
   }
+  scheduleStaticRefresh();
+}
+
+function scheduleStaticRefresh() {
+  if (appState.localApi) return;
+  [25000, 60000].forEach(delay => {
+    setTimeout(async () => {
+      try {
+        const resp = await fetch(`./data.json?t=${Date.now()}`, { cache: "no-store" });
+        if (resp.ok) {
+          appState.data = await resp.json();
+          render();
+        }
+      } catch {}
+    }, delay);
+  });
 }
 
 function initTheme() {
@@ -1011,6 +1047,7 @@ function bindGlobalEvents() {
   const clipNote = document.getElementById("clip-note-input");
   const clipQueue = document.getElementById("clip-queue-checkbox");
   const clipStatus = document.getElementById("clip-modal-status");
+  const clipNoPatBanner = document.getElementById("clip-no-pat-banner");
   const submitClipBtn = document.getElementById("submit-clip-btn");
 
   const setClipStatus = (msg, isError = false) => {
@@ -1018,10 +1055,27 @@ function bindGlobalEvents() {
     clipStatus.className = isError ? "field-hint toast-inline error" : "field-hint toast-inline";
   };
 
+  const refreshClipModalMode = () => {
+    const gh = getGhSettings();
+    const hasSync = appState.localApi || Boolean(gh.token);
+    if (clipNoPatBanner) clipNoPatBanner.hidden = hasSync;
+    submitClipBtn.textContent = appState.localApi
+      ? "Save Link"
+      : gh.token
+      ? "Save Link via GitHub"
+      : "Copy for Chat";
+  };
+
   document.getElementById("open-clip-btn").addEventListener("click", () => {
     setClipStatus("");
+    refreshClipModalMode();
     clipModal.hidden = false;
     clipUrl.focus();
+  });
+
+  document.getElementById("clip-open-settings-btn")?.addEventListener("click", () => {
+    clipModal.hidden = true;
+    document.getElementById("open-settings-btn").click();
   });
 
   document.getElementById("close-clip-btn").addEventListener("click", () => {
@@ -1032,8 +1086,14 @@ function bindGlobalEvents() {
     if (e.target === clipModal) clipModal.hidden = true;
   });
 
+  const normalizeInputUrl = raw => {
+    const trimmed = raw.trim();
+    if (!trimmed) return "";
+    return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  };
+
   const buildClipCli = () => {
-    const u = clipUrl.value.trim();
+    const u = normalizeInputUrl(clipUrl.value);
     const parts = [`uv run python run_digest.py clip --url "${u.replace(/"/g, '\\"')}"`];
     if (clipTitle.value.trim()) parts.push(`--title "${clipTitle.value.trim().replace(/"/g, '\\"')}"`);
     if (clipAuthor.value.trim()) parts.push(`--author "${clipAuthor.value.trim().replace(/"/g, '\\"')}"`);
@@ -1053,9 +1113,12 @@ function bindGlobalEvents() {
   });
 
   submitClipBtn.addEventListener("click", async () => {
-    const url = clipUrl.value.trim();
-    if (!url || !/^https?:\/\//i.test(url)) {
-      setClipStatus("Please enter a valid http(s):// URL.", true);
+    const url = normalizeInputUrl(clipUrl.value);
+    try {
+      const parsed = new URL(url);
+      if (!["http:", "https:"].includes(parsed.protocol)) throw new Error("bad scheme");
+    } catch {
+      setClipStatus("Please enter a valid URL (e.g. https://example.com/post).", true);
       return;
     }
     const payload = {
@@ -1093,7 +1156,7 @@ function bindGlobalEvents() {
         setClipStatus(err.message, true);
       } finally {
         submitClipBtn.disabled = false;
-        submitClipBtn.textContent = "Save Link";
+        refreshClipModalMode();
       }
       return;
     }
@@ -1101,6 +1164,7 @@ function bindGlobalEvents() {
     if (gh.token) {
       submitClipBtn.disabled = true;
       submitClipBtn.textContent = "Dispatching…";
+      setClipStatus("Triggering clip-link.yml on GitHub Actions…");
       try {
         await dispatchGitHubWorkflow("clip-link.yml", {
           url: payload.url,
@@ -1110,33 +1174,84 @@ function bindGlobalEvents() {
           note: payload.note,
           add_to_queue: payload.add_to_queue ? "true" : "false"
         });
+        // Optimistically add the link so it appears immediately in Evening Session & Taste & Feeds.
+        const host = getHost(payload.url);
+        const optTitle = payload.title || host;
+        const optAuthor = payload.author || host;
+        const nowIso = new Date().toISOString();
+        const optId = `sync-${Date.now().toString(36)}`;
+        appState.data.clips = appState.data.clips || [];
+        appState.data.clips.unshift({
+          id: optId,
+          timestamp: nowIso,
+          date: nowIso.slice(0, 10),
+          title: optTitle,
+          url: payload.url,
+          author: optAuthor,
+          source: host,
+          category: payload.category,
+          note: payload.note || "Syncing via GitHub Action…"
+        });
+        appState.data.stats.manual_clips = (appState.data.stats.manual_clips || 0) + 1;
+        if (payload.add_to_queue) {
+          appState.data.queue = appState.data.queue || { active: [], completed: [] };
+          appState.data.queue.active.unshift({
+            id: optId,
+            title: optTitle,
+            url: payload.url,
+            author: optAuthor,
+            source: host,
+            category: payload.category,
+            origin: "manual_clip",
+            digest_date: nowIso.slice(0, 10),
+            note: payload.note || "Syncing via GitHub Action…",
+            why_it_passed: "",
+            takeaway: ""
+          });
+          appState.view = "evening";
+        }
+        clipUrl.value = "";
+        clipTitle.value = "";
+        clipAuthor.value = "";
+        clipNote.value = "";
         clipModal.hidden = true;
-        showToast("Dispatched clip-link.yml — repo will update in ~15s");
+        showToast("Clipped! GitHub Action is committing to main (~30s for Pages refresh).");
+        render();
       } catch (err) {
         setClipStatus(err.message, true);
+        showToast(err.message, true);
       } finally {
         submitClipBtn.disabled = false;
-        submitClipBtn.textContent = "Save Link";
+        refreshClipModalMode();
       }
       return;
     }
 
     await copyToClipboard(
       `Clip this link to my taste model${payload.add_to_queue ? " and evening session" : ""}: ${payload.url}${payload.note ? ` (${payload.note})` : ""}`,
-      "Copied clip request for chat"
+      "Copied for chat — paste in Antigravity or link a GitHub PAT for 1-click saves"
     );
-    setClipStatus("Copied for Antigravity chat! (Or configure GitHub sync in sidebar for 1-click saves.)");
+    setClipStatus("Copied for chat! To save directly from this page, click 'Link GitHub PAT →' above.");
   });
 
   // Settings Modal
   const modal = document.getElementById("settings-modal");
   const repoInput = document.getElementById("gh-repo-input");
   const tokenInput = document.getElementById("gh-token-input");
+  const settingsStatus = document.getElementById("settings-modal-status");
+  const saveSettingsBtn = document.getElementById("save-settings-btn");
+
+  const setSettingsStatus = (msg, isError = false) => {
+    if (!settingsStatus) return;
+    settingsStatus.textContent = msg;
+    settingsStatus.className = isError ? "field-hint toast-inline error" : "field-hint toast-inline";
+  };
 
   document.getElementById("open-settings-btn").addEventListener("click", () => {
     const gh = getGhSettings();
     repoInput.value = gh.repo;
     tokenInput.value = gh.token;
+    setSettingsStatus(gh.token ? "Token currently saved in this browser." : "");
     modal.hidden = false;
   });
 
@@ -1148,19 +1263,52 @@ function bindGlobalEvents() {
     if (e.target === modal) modal.hidden = true;
   });
 
-  document.getElementById("save-settings-btn").addEventListener("click", () => {
-    localStorage.setItem("news_radar_gh_repo", repoInput.value.trim() || "shi70/news-radar");
-    if (tokenInput.value.trim()) {
-      localStorage.setItem("news_radar_gh_token", tokenInput.value.trim());
+  saveSettingsBtn.addEventListener("click", async () => {
+    const repo = repoInput.value.trim() || "shi70/news-radar";
+    const token = tokenInput.value.trim();
+    localStorage.setItem("news_radar_gh_repo", repo);
+    if (!token) {
+      setSettingsStatus("Paste a GitHub PAT with Actions: Read and write.", true);
+      return;
     }
-    modal.hidden = true;
-    showToast("Saved GitHub sync settings in browser");
-    render();
+    saveSettingsBtn.disabled = true;
+    saveSettingsBtn.textContent = "Verifying…";
+    setSettingsStatus("Checking GitHub Actions access…");
+    try {
+      const resp = await fetch(
+        `https://api.github.com/repos/${repo}/actions/workflows/clip-link.yml`,
+        {
+          headers: {
+            Accept: "application/vnd.github+json",
+            Authorization: `Bearer ${token}`,
+            "X-GitHub-Api-Version": "2022-11-28"
+          }
+        }
+      );
+      if (!resp.ok) {
+        const txt = await resp.text();
+        let detail = txt.slice(0, 120);
+        try {
+          detail = JSON.parse(txt).message || detail;
+        } catch {}
+        throw new Error(`GitHub ${resp.status} (${detail}) — ensure PAT has access to ${repo} with Actions: Read and write.`);
+      }
+      localStorage.setItem("news_radar_gh_token", token);
+      modal.hidden = true;
+      showToast(`Connected to ${repo} — 1-click saves active!`);
+      render();
+    } catch (err) {
+      setSettingsStatus(err.message, true);
+    } finally {
+      saveSettingsBtn.disabled = false;
+      saveSettingsBtn.textContent = "Verify & Save";
+    }
   });
 
   document.getElementById("clear-settings-btn").addEventListener("click", () => {
     localStorage.removeItem("news_radar_gh_token");
     tokenInput.value = "";
+    setSettingsStatus("Cleared token from browser.");
     modal.hidden = true;
     showToast("Cleared GitHub token from browser");
     render();
@@ -1217,7 +1365,7 @@ async function bootstrap() {
 
   if (!appState.data) {
     try {
-      const staticResp = await fetch("./data.json", { cache: "no-store" });
+      const staticResp = await fetch(`./data.json?t=${Date.now()}`, { cache: "no-store" });
       if (!staticResp.ok) throw new Error(`HTTP ${staticResp.status}`);
       appState.data = await staticResp.json();
       appState.localApi = false;

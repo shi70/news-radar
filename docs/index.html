@@ -68,13 +68,20 @@
     </main>
   </div>
 
+  <!-- Global Toast Banner (visible on every view) -->
+  <div id="global-toast" class="global-toast" role="status" aria-live="polite" hidden></div>
+
   <!-- Clip External Link Modal -->
   <div class="modal-backdrop" id="clip-modal" hidden>
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="clip-modal-title">
       <h2 id="clip-modal-title">Clip Useful Link to Taste Model</h2>
       <p class="field-hint">
-        Save any link you found outside HN/RSS (X, arXiv, blogs, YouTube, podcasts). It trains your recommendation taste memory, updates <code class="mono">people.md</code>, and can queue directly into tonight's Evening Learning Session.
+        Save any link you found outside seeded feeds (X, arXiv, blogs, YouTube, podcasts). It trains your recommendation taste memory, updates <code class="mono">people.md</code>, and can queue directly into tonight's Evening Learning Session.
       </p>
+      <div id="clip-no-pat-banner" class="modal-alert" hidden>
+        <span>No GitHub PAT linked in this browser yet. Link your PAT in <strong>GitHub sync settings</strong> for 1-click saves, or copy for chat/CLI.</span>
+        <button id="clip-open-settings-btn" class="text-link-btn" type="button">Link GitHub PAT →</button>
+      </div>
       <div class="field">
         <label for="clip-url-input">URL *</label>
         <input id="clip-url-input" class="note-input" type="url" placeholder="https://..." required />
@@ -122,18 +129,19 @@
       <h2 id="settings-title">GitHub Action Sync Settings</h2>
       <p class="field-hint">
         When running locally via <code class="mono">run_digest.py serve</code>, ratings, clips, and evening queue actions save directly to disk.
-        When opened statically (e.g. GitHub Pages), add a fine-grained PAT with <strong>Actions: Write</strong> on this repo to commit directly from any browser. Stored only in your browser's <code class="mono">localStorage</code>.
+        When opened on GitHub Pages, paste a fine-grained PAT with <strong>Actions: Read and write</strong> on this repo to commit directly from any browser. Stored only in your browser's <code class="mono">localStorage</code>.
       </p>
       <div class="field">
         <label for="gh-repo-input">Repository (owner/repo)</label>
         <input id="gh-repo-input" class="note-input" type="text" placeholder="shi70/news-radar" />
       </div>
       <div class="field">
-        <label for="gh-token-input">GitHub Personal Access Token (optional)</label>
+        <label for="gh-token-input">GitHub Personal Access Token</label>
         <input id="gh-token-input" class="note-input" type="password" placeholder="github_pat_..." autocomplete="off" />
       </div>
+      <p class="field-hint toast-inline" id="settings-modal-status"></p>
       <div class="btn-row">
-        <button id="save-settings-btn" class="btn-primary" type="button">Save in Browser</button>
+        <button id="save-settings-btn" class="btn-primary" type="button">Verify &amp; Save</button>
         <button id="clear-settings-btn" class="btn-secondary" type="button">Clear Token</button>
         <button id="close-settings-btn" class="btn-secondary" type="button">Close</button>
       </div>
