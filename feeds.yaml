@@ -68,6 +68,12 @@ sources:
     category_hint: Wild Card
 
   # --- Frontier AI, Agents & Evals (Long-Form Blogs, Essays & Podcasts) ---
+  - name: claude.dev Blog
+    type: rss
+    url: https://claude.dev/rss.xml
+    default_author: claude.dev
+    category_hint: AI & Agents
+
   - name: Interconnects
     type: rss
     url: https://www.interconnects.ai/feed

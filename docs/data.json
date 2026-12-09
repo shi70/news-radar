@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-08T20:54:01Z",
+  "generated_at": "2026-12-09T04:02:18Z",
   "repo": "shi70/news-radar",
   "stats": {
     "total_digests": 1,
@@ -361,6 +361,22 @@
       "url": "https://www.astralcodexten.com/feed",
       "default_author": "Scott Alexander",
       "category_hint": "Wild Card",
+      "health": {
+        "up": 0,
+        "down": 0,
+        "skip": 0,
+        "total": 0,
+        "signal_rate": 0.0,
+        "status": "new",
+        "should_prune": false
+      }
+    },
+    {
+      "name": "claude.dev Blog",
+      "type": "rss",
+      "url": "https://claude.dev/rss.xml",
+      "default_author": "claude.dev",
+      "category_hint": "AI & Agents",
       "health": {
         "up": 0,
         "down": 0,
