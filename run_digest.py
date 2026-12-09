@@ -1763,6 +1763,8 @@ def queue_update_status(
     queue_path: Path = QUEUE_PATH,
     md_path: Path = LEARNING_QUEUE_MD_PATH,
     feedback_path: Path = FEEDBACK_PATH,
+    people_path: Path = PEOPLE_PATH,
+    refresh_ui: bool = True,
 ) -> dict[str, Any]:
     if status not in ("queued", "done", "removed"):
         raise ValueError(f"Invalid queue status '{status}'.")
@@ -1814,9 +1816,9 @@ def queue_update_status(
                 }
             ],
         )
-        update_people_md(feedback_path, PEOPLE_PATH)
+        update_people_md(feedback_path, people_path)
 
-    if DOCS_DIR.exists():
+    if refresh_ui and DOCS_DIR.exists():
         write_ui_data()
     return event
 
@@ -1831,6 +1833,7 @@ def clip_external_link(
     note: str = "",
     add_to_queue: bool = True,
     fetch_meta: bool = True,
+    refresh_ui: bool = True,
     feedback_path: Path = FEEDBACK_PATH,
     seen_path: Path = SEEN_PATH,
     people_path: Path = PEOPLE_PATH,
@@ -1907,7 +1910,7 @@ def clip_external_link(
             refresh_ui=False,
         )
 
-    if DOCS_DIR.exists():
+    if refresh_ui and DOCS_DIR.exists():
         write_ui_data()
 
     return {"feedback": feedback_record, "queue_item": queue_item}

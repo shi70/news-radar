@@ -267,6 +267,7 @@ def test_clip_external_link_and_evening_queue_lifecycle(tmp_path: Path) -> None:
         note="Great empirical power-law curves",
         add_to_queue=True,
         fetch_meta=False,
+        refresh_ui=False,
         feedback_path=fb,
         seen_path=seen,
         people_path=people,
@@ -291,6 +292,8 @@ def test_clip_external_link_and_evening_queue_lifecycle(tmp_path: Path) -> None:
         queue_path=queue,
         md_path=queue_md,
         feedback_path=fb,
+        people_path=people,
+        refresh_ui=False,
     )
     reduced2 = rd.reduce_reading_queue(queue)
     assert len(reduced2["active"]) == 0
