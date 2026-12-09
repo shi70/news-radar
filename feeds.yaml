@@ -68,6 +68,12 @@ sources:
     category_hint: Wild Card
 
   # --- Frontier AI, Agents & Evals (Long-Form Blogs, Essays & Podcasts) ---
+  - name: Charlie O'Neill
+    type: rss
+    url: https://charlesponeill.com/feed.xml
+    default_author: Charlie O'Neill
+    category_hint: AI & Agents
+
   - name: claude.dev Blog
     type: rss
     url: https://claude.dev/rss.xml
